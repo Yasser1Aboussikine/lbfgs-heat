@@ -53,3 +53,22 @@ class MSEObjective:
         self.load(theta)
         with torch.no_grad():
             return self.model(inputs)
+
+
+class MiniBatchObjective(MSEObjective):
+    """Same loss, but every call uses a fresh random batch: a noisy estimate of L and ∇L.
+
+    Used to show why L-BFGS needs exact (full-batch) gradients: y = g_{k+1} − g_k then mixes
+    curvature with sampling noise.
+    """
+
+    def __init__(self, model: nn.Module, inputs: torch.Tensor, targets: torch.Tensor, batch_size: int, seed: int = 0):
+        super().__init__(model, inputs, targets)
+        self.all_inputs, self.all_targets = inputs, targets
+        self.batch_size = batch_size
+        self.gen = torch.Generator().manual_seed(seed)
+
+    def __call__(self, theta: torch.Tensor) -> tuple[float, torch.Tensor]:
+        batch = torch.randperm(len(self.all_inputs), generator=self.gen)[: self.batch_size]
+        self.inputs, self.targets = self.all_inputs[batch], self.all_targets[batch]
+        return super().__call__(theta)

@@ -11,7 +11,10 @@ import pandas as pd
 import torch
 
 from lbfgs_heat import setup_torch
+from lbfgs_heat.gd import GDConfig, gradient_descent
 from lbfgs_heat.heat import Dataset, Scaler, make_splits
+from lbfgs_heat.lbfgs import LBFGSConfig, lbfgs
+from lbfgs_heat.metrics import centre_cooling_time, errors
 from lbfgs_heat.model import MSEObjective, make_mlp
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,6 +51,79 @@ def heat_problem(
         data.inputs, data.targets = data.inputs.to(dtype), data.targets.to(dtype)
     obj = MSEObjective(model, train.inputs, train.targets)
     return HeatProblem(obj, MSEObjective(model, val.inputs, val.targets), obj.initial_point(), train, test, scaler)
+
+
+LOSS_TARGETS = (1e-3, 1e-4, 1e-5)  # scaled MSE; 1e-5 ≈ 0.19 °C RMSE on the training points
+RMSE_TARGETS = (1.0, 0.5, 0.1)  # °C on the test grid
+BUDGET_CHECKPOINTS = (500, 2_000, 20_000)  # gradient evaluations, for equal-budget comparisons
+
+
+def history_metrics(history: pd.DataFrame) -> dict:
+    """Cost to reach each accuracy target, and accuracy reached within each budget.
+
+    `history` needs columns n_evals and loss, and optionally test_rmse_c (may be logged sparsely).
+    """
+    row = {f"evals_to_loss_{t:g}": first_reaching(history, "loss", t) for t in LOSS_TARGETS}
+    row |= {f"loss_at_{b}": value_at(history, "loss", b) for b in BUDGET_CHECKPOINTS}
+    if "test_rmse_c" in history:
+        logged = history.dropna(subset=["test_rmse_c"])
+        row |= {f"evals_to_rmse_{t:g}C": first_reaching(logged, "test_rmse_c", t) for t in RMSE_TARGETS}
+        row |= {f"rmse_at_{b}": value_at(logged, "test_rmse_c", b) for b in BUDGET_CHECKPOINTS}
+    return row
+
+
+def train_and_measure(
+    method: str,
+    seed: int,
+    config: dict | None = None,
+    problem: dict | None = None,
+    log_every: int = 1,
+    keep_history: bool = False,
+) -> dict:
+    """Train one network with "lbfgs" or "gd" and return one row of metrics.
+
+    config goes to LBFGSConfig / GDConfig, problem to heat_problem(). The test RMSE is logged
+    every `log_every` iterations so the cost to reach an accuracy target can be measured
+    (log_every=0 turns logging off, for clean timings).
+    """
+    p = heat_problem(seed, **(problem or {}))
+    config = config or {}
+
+    def log_test_error(k, theta):
+        return {"test_rmse_c": errors(p.obj, theta, p.test, p.scaler)["rmse_c"]} if k % log_every == 0 else {}
+
+    callback = log_test_error if log_every else None
+    if method == "lbfgs":
+        result = lbfgs(p.obj, p.theta0, LBFGSConfig(**config), callback=callback)
+    elif method == "gd":
+        result = gradient_descent(p.obj, p.theta0, GDConfig(**config), callback=callback)
+    else:
+        raise ValueError(method)
+
+    history = result.frame()
+    steps = history.iloc[1:]
+    row = {
+        "method": method, "seed": seed, **config, **(problem or {}),
+        "status": result.status, "n_iter": result.n_iter, "n_evals": result.n_evals,
+        "loss": result.f, "grad_norm": result.grad_norm, "seconds": result.seconds,
+        "ms_per_eval": 1000 * result.seconds / result.n_evals,
+        "val_loss": p.val_obj(result.x)[0],
+        **errors(p.obj, result.x, p.test, p.scaler),
+        "cooling_time_s": centre_cooling_time(p.obj, result.x, p.scaler),
+        "ls_evals_per_iter": steps["ls_evals"].mean() if len(steps) else float("nan"),
+        **history_metrics(history),
+    }
+    if method == "lbfgs" and len(steps):
+        row |= {
+            "skipped_updates": int((~steps["stored"].astype(bool)).sum()),
+            "restarts": int(steps["restarted"].astype(bool).sum()),
+            "min_cos_angle": steps["cos_angle"].min(),
+            "nonpositive_sy": int((steps["sy"] <= 0).sum()),
+        }
+    if keep_history:
+        row["history"] = history.to_dict("records")
+        row["theta"] = result.x.tolist()
+    return row
 
 
 def gd_best_step() -> float:

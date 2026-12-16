@@ -30,7 +30,7 @@ def centre_cooling_time(obj: MSEObjective, theta: torch.Tensor, scaler: Scaler, 
     rod = scaler.rod
 
     def gap(t: float) -> float:
-        inputs = scaler.inputs(torch.tensor([rod.length / 2]), torch.tensor([t]))
+        inputs = scaler.inputs(torch.tensor([rod.length / 2]), torch.tensor([t])).to(obj.inputs.dtype)
         return scaler.temperature(obj.predict(theta, inputs)).item() - target_temp
 
     lo, hi = 0.0, rod.t_end
@@ -53,7 +53,7 @@ def pde_residual(obj: MSEObjective, theta: torch.Tensor, data: Dataset, scaler: 
     obj.load(theta)
     x = data.x.clone().requires_grad_(True)
     t = data.t.clone().requires_grad_(True)
-    temp = scaler.temperature(obj.model(scaler.inputs(x, t)))
+    temp = scaler.temperature(obj.model(scaler.inputs(x, t).to(obj.inputs.dtype)))
     dT_dx, dT_dt = torch.autograd.grad(temp.sum(), (x, t), create_graph=True)
     d2T_dx2 = torch.autograd.grad(dT_dx.sum(), x)[0]
     return (dT_dt - scaler.rod.diffusivity * d2T_dx2).detach()
