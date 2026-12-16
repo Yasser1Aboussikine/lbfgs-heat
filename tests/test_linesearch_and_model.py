@@ -39,6 +39,22 @@ def test_autograd_gradient_matches_finite_differences(heat_objective):
         assert math.isclose(fd, grad[i].item(), rel_tol=1e-5, abs_tol=1e-9)
 
 
+def test_hessian_vector_product_and_power_iteration(heat_objective):
+    from lbfgs_heat.curvature import hessian_vector_product, largest_hessian_eigenvalue
+
+    theta = heat_objective.initial_point()
+    v = torch.randn(len(theta), generator=torch.Generator().manual_seed(0))
+    h = 1e-6
+    fd = (heat_objective(theta + h * v)[1] - heat_objective(theta - h * v)[1]) / (2 * h)
+    assert torch.allclose(hessian_vector_product(heat_objective, theta, v), fd, rtol=1e-6, atol=1e-8)
+
+    # Power iteration should match a full eigen-decomposition of the 337×337 Hessian.
+    H = torch.stack([hessian_vector_product(heat_objective, theta, e) for e in torch.eye(len(theta))])
+    eigenvalues = torch.linalg.eigvalsh(0.5 * (H + H.T))
+    dominant = eigenvalues[eigenvalues.abs().argmax()].item()
+    assert math.isclose(largest_hessian_eigenvalue(heat_objective, theta, iters=2000, tol=1e-12), dominant, rel_tol=1e-4)
+
+
 def test_exact_solution_satisfies_conditions():
     rod = Rod()
     t = torch.linspace(0, rod.t_end, 7)

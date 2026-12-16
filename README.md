@@ -28,6 +28,7 @@ uv run pytest
 | `src/lbfgs_heat/quadratic.py` | Quadratic test problem with a chosen condition number |
 | `src/lbfgs_heat/dense_bfgs.py` | Explicit BFGS matrix, used to verify the two-loop recursion |
 | `src/lbfgs_heat/metrics.py` | Errors in °C, cooling time, PDE residual |
+| `src/lbfgs_heat/curvature.py` | Hessian-vector products and the largest Hessian eigenvalue (power iteration) |
 | `experiments/` | One script per experiment, each writes `results/*.csv` and `figures/*.png` |
 | `tests/` | Verification tests |
 
@@ -38,6 +39,7 @@ gradient norm, number of gradient evaluations, step size and (for L-BFGS) sᵀy 
 
 ```powershell
 uv run python experiments/e01_quadratic.py   # iterations vs condition number
+uv run python experiments/e02_gd_tuning.py   # GD step sweep (~10 min); E03 uses its best step
 uv run python experiments/e03_main_run.py    # L-BFGS vs GD on the heat problem
 ```
 
@@ -46,6 +48,6 @@ Experiment numbering follows [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION
 | Experiment | Status |
 |---|---|
 | E01 quadratic verification | script ready |
-| E02 GD learning-rate sweep | to do |
-| E03 main runs | script ready (GD step still a placeholder until E02) |
+| E02 GD learning-rate sweep | script ready |
+| E03 main runs | script ready (reads the GD step chosen by E02) |
 | E04–E10 | to do |

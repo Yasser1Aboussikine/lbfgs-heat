@@ -3,6 +3,8 @@
 Run:  uv run python experiments/e03_main_run.py
 """
 
+import json
+
 import matplotlib.pyplot as plt
 import pandas as pd
 
@@ -16,7 +18,14 @@ from lbfgs_heat.model import MSEObjective, make_mlp
 
 SEED = 0
 BUDGET = 20_000  # gradient evaluations per method
-GD_STEP = 0.5  # placeholder until the E02 learning-rate sweep picks the best α
+
+
+def gd_step() -> float:
+    """Best fixed GD step from the E02 sweep (run e02_gd_tuning.py first)."""
+    best = RESULTS / "e02_best_step.json"
+    if not best.exists():
+        raise SystemExit("Run experiments/e02_gd_tuning.py first: it picks the GD step used here.")
+    return json.loads(best.read_text())["best_step"]
 
 
 def main():
@@ -30,7 +39,7 @@ def main():
 
     runs = {
         "L-BFGS": lbfgs(obj, theta0, LBFGSConfig(max_evals=BUDGET), callback=log_test_error),
-        "GD": gradient_descent(obj, theta0, GDConfig(step=GD_STEP, max_evals=BUDGET), callback=log_test_error),
+        "GD": gradient_descent(obj, theta0, GDConfig(step=gd_step(), max_evals=BUDGET), callback=log_test_error),
     }
 
     summary = []
