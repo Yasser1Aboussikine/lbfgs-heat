@@ -37,6 +37,9 @@ gradient norm, number of gradient evaluations, step size and (for L-BFGS) sᵀy 
 
 ## Reproducing results
 
+The report and slides are in `report/report.pdf` and `report/slides.pdf` (Typst sources next to them;
+rebuild with `uv run python report/build.py`). Talk script and defence Q&A: [`docs/DEFENCE.md`](docs/DEFENCE.md).
+
 Results (CSV) and figures are committed in `results/` and `figures/`. The findings are summarised in
 [`docs/RESULTS.md`](docs/RESULTS.md), organised by report section. The plan is in
 [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).

@@ -1,0 +1,47 @@
+nocedal:
+  type: book
+  title: Numerical Optimization
+  author: ["Nocedal, Jorge", "Wright, Stephen J."]
+  edition: 2
+  publisher: Springer
+  date: 2006
+
+liu:
+  type: article
+  title: On the limited memory BFGS method for large scale optimization
+  author: ["Liu, Dong C.", "Nocedal, Jorge"]
+  date: 1989
+  page-range: 503-528
+  parent:
+    type: periodical
+    title: Mathematical Programming
+    volume: 45
+
+byrd:
+  type: article
+  title: A limited memory algorithm for bound constrained optimization
+  author: ["Byrd, Richard H.", "Lu, Peihuang", "Nocedal, Jorge", "Zhu, Ciyou"]
+  date: 1995
+  page-range: 1190-1208
+  parent:
+    type: periodical
+    title: SIAM Journal on Scientific Computing
+    volume: 16
+
+cohen:
+  type: article
+  title: Gradient descent on neural networks typically occurs at the edge of stability
+  author: ["Cohen, Jeremy M.", "Kaur, Simran", "Li, Yuanzhi", "Kolter, J. Zico", "Talwalkar, Ameet"]
+  date: 2021
+  parent:
+    type: proceedings
+    title: International Conference on Learning Representations (ICLR)
+
+adam:
+  type: article
+  title: "Adam: A method for stochastic optimization"
+  author: ["Kingma, Diederik P.", "Ba, Jimmy"]
+  date: 2015
+  parent:
+    type: proceedings
+    title: International Conference on Learning Representations (ICLR)
