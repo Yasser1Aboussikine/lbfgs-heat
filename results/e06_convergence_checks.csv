@@ -1,0 +1,17 @@
+,value
+rate_r,0.9993016092513036
+median_grad_ratio,1.0178464137685133
+min_cos_angle,0.0008416442569485469
+median_cos_angle,0.016204906568502077
+fraction_pairs_stored,1.0
+end_lambda_max,42.0981256699565
+end_lambda_min_positive,4.461545314535962e-11
+end_lambda_min,-2.757992545723295e-06
+end_n_negative,117.0
+end_condition_number,943577229459.0055
+start_lambda_max,5.445704186475178
+start_lambda_min_positive,7.841574831594357e-12
+start_lambda_min,-1.543529878214147
+start_n_negative,145.0
+start_condition_number,694465627559.1458
+loss_gap_bound_at_eps_1e-6,0.011206879337770531

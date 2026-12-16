@@ -1,3 +1,4 @@
+import math
 from collections import deque
 
 import numpy as np
@@ -68,6 +69,18 @@ def test_rosenbrock_agrees_with_scipy():
     assert ours.status == "converged"
     assert torch.allclose(ours.x, torch.ones(2), atol=1e-6)
     assert ours.n_evals <= 3 * ref.nfev  # similar cost, not necessarily identical
+
+
+def test_curvature_safeguard_on_nonconvex_function():
+    # Σ z⁴/4 − z²/2 is concave near 0, so some steps give sᵀy < 0.
+    def double_well(z):
+        return (z**4 / 4 - z**2 / 2).sum().item(), z**3 - z
+
+    z0 = 0.3 * torch.randn(50, generator=torch.Generator().manual_seed(0))
+    guarded = lbfgs(double_well, z0, LBFGSConfig(line_search="armijo"))
+    unguarded = lbfgs(double_well, z0, LBFGSConfig(line_search="armijo", curvature_guard=False, restarts=False))
+    assert guarded.status == "converged" and math.isclose(guarded.f, -50 / 4, rel_tol=1e-9)
+    assert unguarded.status == "line_search_failed" and unguarded.f > -50 / 4 + 1
 
 
 def test_heat_training_reduces_loss(heat_objective):

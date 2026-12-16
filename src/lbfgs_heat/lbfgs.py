@@ -33,6 +33,7 @@ class LBFGSConfig:
     max_evals: int = 20_000
     curvature_guard: bool = True
     curvature_eps: float = 1e-10  # keep the pair only if sᵀy > eps·‖s‖‖y‖
+    restarts: bool = True  # fall back to steepest descent on an uphill direction or a failed line search
     f_tol: float = 1e-14
     stall_patience: int = 10
 
@@ -84,7 +85,7 @@ def lbfgs(f: Objective, x0: torch.Tensor, cfg: LBFGSConfig = LBFGSConfig(), call
             break
 
         p = -two_loop(g, S, Y)
-        restarted = not _is_descent(g, p)
+        restarted = cfg.restarts and not _is_descent(g, p)
         if restarted:  # should not happen with the safeguard on, but never step uphill
             S.clear()
             Y.clear()
@@ -92,7 +93,7 @@ def lbfgs(f: Objective, x0: torch.Tensor, cfg: LBFGSConfig = LBFGSConfig(), call
 
         ls = search(f, x, fx, g, p, step=_first_trial_step(cfg, S, g_norm))
         n_evals += ls.n_evals
-        if not ls.ok and not restarted:
+        if not ls.ok and not restarted and cfg.restarts:
             # One retry along steepest descent with a fresh memory before giving up.
             S.clear()
             Y.clear()

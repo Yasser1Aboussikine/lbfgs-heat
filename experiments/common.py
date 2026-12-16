@@ -2,6 +2,7 @@
 
 import json
 import os
+import sys
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -23,7 +24,9 @@ FIGURES = ROOT / "figures"
 RESULTS.mkdir(exist_ok=True)
 FIGURES.mkdir(exist_ok=True)
 
-WORKERS = max(1, min(8, (os.cpu_count() or 2) // 2))
+WORKERS = max(1, min(4, (os.cpu_count() or 2) // 4))  # each torch process reserves a lot of memory on Windows
+
+sys.stdout.reconfigure(encoding="utf-8")  # Windows consoles default to cp1252, which cannot print α, η, ...
 
 
 @dataclass
@@ -163,6 +166,11 @@ def value_at(history: pd.DataFrame, column: str, n_evals: int) -> float:
     """Last logged value of `column` within a budget of n_evals gradient evaluations."""
     within = history[(history["n_evals"] <= n_evals) & history[column].notna()]
     return float(within[column].iloc[-1]) if len(within) else float("nan")
+
+
+def status_counts(table: pd.DataFrame, by: str | list[str]) -> pd.Series:
+    """How many runs ended with each stopping status, per group, e.g. {"converged": 4, "stalled": 1}."""
+    return table.groupby(by)["status"].agg(lambda s: s.value_counts().to_dict())
 
 
 def iqr_summary(table: pd.DataFrame, by: str | list[str], columns: list[str]) -> pd.DataFrame:

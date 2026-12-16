@@ -37,17 +37,30 @@ gradient norm, number of gradient evaluations, step size and (for L-BFGS) sᵀy 
 
 ## Reproducing results
 
+Results (CSV) and figures are committed in `results/` and `figures/`. The findings are summarised in
+[`docs/RESULTS.md`](docs/RESULTS.md), organised by report section. The plan is in
+[`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
+
+Run the scripts in this order (E02 picks the GD step that later experiments use). Times are for a
+16-core laptop; jobs run 4 at a time.
+
+| Script | What it does | Time |
+|---|---|---|
+| `experiments/e01_quadratic.py` | verification: cost vs condition number κ | 1 min |
+| `experiments/e02_gd_tuning.py` | GD step sweep and the 2/λ_max stability limit | 10 min |
+| `experiments/e03_main_run.py` | one L-BFGS and one GD run on the heat problem | 20 s |
+| `experiments/e04_memory_sweep.py` | memory m ∈ {1, 3, 5, 10, 20} | 3 min |
+| `experiments/e05_eta0_sweep.py` | initial step η0 ∈ {0.25, 1, 4} | 2 min |
+| `experiments/e06_convergence.py` | tolerance ε, convergence rate, Hessian spectrum, N × width | 10 min |
+| `experiments/e07_stability.py` | seeds, data noise, perturbed start, float32 vs float64 | 20 min |
+| `experiments/e08_failures.py` | no line search, no safeguard, unscaled inputs, mini-batches | 15 min |
+| `experiments/e09_comparison.py` | GD, GD+Armijo, L-BFGS vs SciPy, PyTorch, Adam | 15 min |
+| `experiments/e10_physics.py` | cooling time, BC/IC, PDE residual, decay rate, extrapolation | 3 min |
+
 ```powershell
-uv run python experiments/e01_quadratic.py   # iterations vs condition number
-uv run python experiments/e02_gd_tuning.py   # GD step sweep (~10 min); E03 uses its best step
-uv run python experiments/e03_main_run.py    # L-BFGS vs GD on the heat problem
+uv run python experiments/e01_quadratic.py
 ```
 
-Experiment numbering follows [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
-
-| Experiment | Status |
-|---|---|
-| E01 quadratic verification | script ready |
-| E02 GD learning-rate sweep | script ready |
-| E03 main runs | script ready (reads the GD step chosen by E02) |
-| E04–E10 | to do |
+E06, E07 and E08 can redraw their figure from the saved CSVs without retraining, by passing `plot`
+(for example `uv run python experiments/e07_stability.py plot`). E07 can also run only some sections
+(`seeds`, `noise`, `perturbation`, `precision`).

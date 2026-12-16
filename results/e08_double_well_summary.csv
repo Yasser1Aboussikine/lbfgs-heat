@@ -1,0 +1,4 @@
+variant,f_final_median,grad_norm_median,n_evals_median,nonpositive_sy_stored_median,restarts_median,f_final_q25,grad_norm_q25,n_evals_q25,nonpositive_sy_stored_q25,restarts_q25,f_final_q75,grad_norm_q75,n_evals_q75,nonpositive_sy_stored_q75,restarts_q75,statuses
+"safeguard off, restarts off",-17.172119862174927,4.549910585071439,32.0,1.0,0.0,-18.427860377263773,4.510671409162916,32.0,1.0,0.0,-16.463037739291472,4.643957347682291,32.0,1.0,0.0,{'line_search_failed': 5}
+"safeguard off, restarts on",-84.25,1.9687928836052206e-07,37.0,4.0,4.0,-84.25,5.769392399759369e-08,35.0,4.0,4.0,-84.24999999999999,2.494092857497272e-07,40.0,5.0,5.0,{'converged': 5}
+safeguard on,-84.24999999999999,2.494092857497272e-07,37.0,0.0,0.0,-84.25,1.9687928836052206e-07,35.0,0.0,0.0,-84.24999999999984,7.897582396897374e-07,40.0,0.0,0.0,{'converged': 5}

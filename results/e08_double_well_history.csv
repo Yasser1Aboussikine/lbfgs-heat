@@ -1,0 +1,53 @@
+n_evals,loss,variant
+1,-12.827489645818194,safeguard on
+2,-17.172119862174927,safeguard on
+3,-21.884520753174474,safeguard on
+4,-26.85722739640925,safeguard on
+5,-31.984028725894863,safeguard on
+6,-37.16463830476053,safeguard on
+13,-56.09587912235713,safeguard on
+14,-60.95128126823034,safeguard on
+15,-71.53174082789562,safeguard on
+16,-76.760114270456,safeguard on
+17,-79.65997045754898,safeguard on
+18,-80.97859484155845,safeguard on
+19,-82.26581952349343,safeguard on
+20,-83.189673029559,safeguard on
+21,-83.72708291286088,safeguard on
+23,-84.03238521226784,safeguard on
+24,-84.20382992071849,safeguard on
+25,-84.24441731164589,safeguard on
+26,-84.245031821578,safeguard on
+27,-84.2499804527115,safeguard on
+28,-84.24999689113639,safeguard on
+29,-84.24999997618622,safeguard on
+30,-84.24999999954892,safeguard on
+31,-84.24999999999005,safeguard on
+32,-84.25,safeguard on
+1,-12.827489645818194,"safeguard off, restarts on"
+2,-17.172119862174927,"safeguard off, restarts on"
+3,-21.884520753174474,"safeguard off, restarts on"
+4,-26.85722739640925,"safeguard off, restarts on"
+5,-31.984028725894863,"safeguard off, restarts on"
+6,-37.16463830476053,"safeguard off, restarts on"
+13,-56.09587912235713,"safeguard off, restarts on"
+14,-60.95128126823034,"safeguard off, restarts on"
+15,-71.53174082789562,"safeguard off, restarts on"
+16,-76.760114270456,"safeguard off, restarts on"
+17,-79.65997045754898,"safeguard off, restarts on"
+18,-80.97859484155845,"safeguard off, restarts on"
+19,-82.26581952349343,"safeguard off, restarts on"
+20,-83.189673029559,"safeguard off, restarts on"
+21,-83.72708291286088,"safeguard off, restarts on"
+23,-84.03238521226784,"safeguard off, restarts on"
+24,-84.20382992071849,"safeguard off, restarts on"
+25,-84.24441731164589,"safeguard off, restarts on"
+26,-84.245031821578,"safeguard off, restarts on"
+27,-84.2499804527115,"safeguard off, restarts on"
+28,-84.24999689113639,"safeguard off, restarts on"
+29,-84.24999997618622,"safeguard off, restarts on"
+30,-84.24999999954892,"safeguard off, restarts on"
+31,-84.24999999999005,"safeguard off, restarts on"
+32,-84.25,"safeguard off, restarts on"
+1,-12.827489645818194,"safeguard off, restarts off"
+2,-17.172119862174927,"safeguard off, restarts off"
