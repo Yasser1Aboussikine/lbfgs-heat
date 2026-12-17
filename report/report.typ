@@ -41,10 +41,36 @@ below a safe temperature, or to decide when a heat-treated piece can be handled.
 numerical solver of the heat equation (finite differences or finite elements). It is accurate but must be
 rerun for every question. A *surrogate model* is a cheap formula, fitted once, that returns the temperature at
 any point and time almost instantly and can be differentiated exactly. Small neural networks are a popular
-choice of surrogate because they can represent smooth fields with few parameters. The rod studied here is
-simple enough to have an exact solution, so in practice it would not need a surrogate. We use it as a test
-case where every prediction can be checked, and study the step that is the same in every real application:
-training the network.
+choice of surrogate because they can represent smooth fields with few parameters.
+
+*Example: when can a heat-treated shaft be handled?* A factory heat-treats steel shafts and must wait until
+they are cool enough to handle. Our rod has an exact solution only because it is idealised in every respect:
+1D, constant diffusivity, ends held at exactly 20 °C and a sine-shaped initial profile. A real shaft is 3D,
+the conductivity of steel changes with temperature, the surface loses heat by convection and radiation, and
+the diameter, starting temperature and fan speed (heat-transfer coefficient $h$) vary from batch to batch.
+No formula covers this case; one finite-element run for one set of conditions takes, say, two minutes.
+@tab:surrogate shows what typical questions cost with the solver alone (illustrative figures).
+
+#figure(
+  table(
+    columns: (1fr, auto, auto),
+    align: (left, right, right),
+    table.header[*Question*][*Solver runs*][*Time with solver*],
+    [Handling time for today's batch], [1], [2 min],
+    [Fastest fan speed that avoids cracking (design optimisation)], [$approx$ 2 000], [$approx$ 3 days],
+    [Worst case if diameter and $h$ vary by $plus.minus$10 % (Monte Carlo)], [$approx$ 10 000], [$approx$ 2 weeks],
+    [Live handling time for every part on the line], [1 per part], [not feasible],
+  ),
+  caption: [Cost of engineering questions about a cooling shaft at two minutes per solver run.],
+) <tab:surrogate>
+
+With a surrogate, the solver is run once for about 300 combinations of diameter, starting temperature and
+$h$ (about 10 hours), and a network $hat(T)(x, y, z, t, d, T_0, h)$, the network of this report with more
+inputs, is trained on the results. Every question in @tab:surrogate then costs microseconds, and derivatives
+such as the cooling rate $partial T \/ partial t$ come for free. Since each sample costs a solver run, the
+optimiser must reach high accuracy from few data. The rod studied here is simple enough to have an exact solution, so in practice it would not need a
+surrogate. We use it as a test case where every prediction can be checked, and study the step that is the
+same in every real application: training the network.
 
 Fitting the surrogate, called *training*, means choosing its parameters so that it agrees with known
 temperatures. This is an *unconstrained nonlinear optimisation problem*, the same family as solving
@@ -129,7 +155,7 @@ We chose a problem with an exact solution on purpose. It is the ground truth aga
 prediction is checked, so any error we measure comes from the network and its training, not from a
 reference solver.
 
-#fig("e00_heat_problem.png", [The heat-conduction problem. Left: exact temperature over position and time, with the 1 000 random training points in white. Middle: the profile keeps its shape and decays. Right: the centre temperature and the time at which it reaches 30 °C.]) <fig:heat>
+#fig("e00_heat_problem.png", [The heat-conduction problem. Left: exact temperature over position and time, with the 1 000 random training points in white. Middle: the profile keeps its shape and decays. Right: the centre temperature and the time at which it reaches 30 °C.], width: 92%) <fig:heat>
 
 == Data
 The network learns only from samples of @eq:exact; it never sees the equation itself.
@@ -154,7 +180,7 @@ $48 + 272 + 17 = 337$ numbers. We stack them into one vector $theta in RR^337$: 
 337 numbers $theta$.* Combining many smooth S-shaped functions lets the network represent smooth fields such
 as @eq:exact.
 
-#fig("e00_network.png", [The $2 -> 16 -> 16 -> 1$ network. Every line is one weight; the boxes count the weights and biases of each layer.], width: 72%) <fig:network>
+#fig("e00_network.png", [The $2 -> 16 -> 16 -> 1$ network. Every line is one weight; the boxes count the weights and biases of each layer.], width: 56%) <fig:network>
 
 *Design choices.*
 - *tanh, not ReLU.* L-BFGS approximates second derivatives, so the loss must be smooth. tanh is infinitely
@@ -184,7 +210,7 @@ Minimising @eq:loss looks like a standard calculus problem: set $nabla cal(L)(th
 practice it is hard, for the reasons below. @fig:challenges illustrates them and @tab:challenges summarises
 how we deal with each.
 
-#fig("e00_challenges.png", [Why training is hard. (a) A 2D quadratic valley with curvature 25 times larger in one direction than the other: GD needs 142 steps and zig-zags across the valley; L-BFGS needs 5. (b) All 337 eigenvalues of the Hessian of the network loss, at the initial weights and after training (seed 0). (c) The real loss along the eigenvector of the largest eigenvalue (curved upwards) and of the most negative eigenvalue (curved downwards) at the initial weights.]) <fig:challenges>
+#fig("e00_challenges.png", [Why training is hard. (a) A 2D quadratic valley with curvature 25 times larger in one direction than the other: GD needs 142 steps and zig-zags across the valley; L-BFGS needs 5. (b) All 337 eigenvalues of the Hessian of the network loss, at the initial weights and after training (seed 0). (c) The real loss along the eigenvector of the largest eigenvalue (curved upwards) and of the most negative eigenvalue (curved downwards) at the initial weights.], placement: auto) <fig:challenges>
 
 *1. No formula for the solution, so we iterate.* $nabla cal(L)(theta) = 0$ is a system of 337 nonlinear
 equations with no closed-form solution. Every method therefore starts from a guess $theta_0$ and improves it
@@ -370,7 +396,7 @@ $m = 10$ (0.012 °C for both 10 and 20). The line search accepts its first trial
 up in the time per evaluation. We use $m = 10$: further memory only speeds up the early phase and doubles
 storage.
 
-#fig("e04_memory.png", [Memory sweep, 10 seeds. Left: gradient evaluations to reach loss $10^(-5)$. Middle: final test RMSE. Right: training loss of seed 0.], width: 90%) <fig:memory>
+#fig("e04_memory.png", [Memory sweep, 10 seeds. Left: gradient evaluations to reach loss $10^(-5)$. Middle: final test RMSE. Right: training loss of seed 0.], width: 80%, placement: auto) <fig:memory>
 
 == Initial step $eta_0$
 #figure(
@@ -451,7 +477,7 @@ positive at every iteration (minimum $8.4 times 10^(-4)$, median 0.016), and eve
 0.05 °C at $N = 125$ to about 0.012 °C for $N >= 500$ at every width. Beyond that the error is set by the
 optimisation tolerance, not by the amount of data or the network size.
 
-#fig("e06_convergence.png", [Left: error against the gradient tolerance. Middle: loss gap and gradient norm along one run. Right: test error against the number of training points for three network widths.]) <fig:conv>
+#fig("e06_convergence.png", [Left: error against the gradient tolerance. Middle: loss gap and gradient norm along one run. Right: test error against the number of training points for three network widths.], width: 84%) <fig:conv>
 
 == Stability and sensitivity
 We call the method *numerically stable* here if (i) each step decreases the loss (guaranteed by the Armijo
@@ -480,7 +506,7 @@ dominates the noise.
 detected. float64 keeps improving to 0.007 °C (right of @fig:stab). Double precision is needed for
 high-accuracy targets.
 
-#fig("e07_stability.png", [Left: test error over 20 seeds. Middle: test error against noise in the training data, for our L-BFGS, SciPy's L-BFGS-B and GD. Right: where float32 and float64 runs stop.]) <fig:stab>
+#fig("e07_stability.png", [Left: test error over 20 seeds. Middle: test error against noise in the training data, for our L-BFGS, SciPy's L-BFGS-B and GD. Right: where float32 and float64 runs stop.], width: 84%) <fig:stab>
 
 == Challenging cases and failure mechanisms <sec:failures>
 @fig:fail and @tab:fail collect cases built to break the method.
@@ -501,7 +527,7 @@ high-accuracy targets.
   caption: [Failure cases (5 seeds each).],
 ) <tab:fail>
 
-#fig("e08_failures.png", [Left: network training with and without the line search and safeguard. Middle: double-well function, showing the curvature safeguard at work. Right: mini-batch L-BFGS against mini-batch SGD.]) <fig:fail>
+#fig("e08_failures.png", [Left: network training with and without the line search and safeguard. Middle: double-well function, showing the curvature safeguard at work. Right: mini-batch L-BFGS against mini-batch SGD.], width: 80%, placement: auto) <fig:fail>
 
 = Comparative evaluation <sec:compare>
 
@@ -524,7 +550,7 @@ budget.
   caption: [Comparison over 10 seeds (medians). Timings are from separate runs without test-error logging, single thread.],
 ) <tab:compare>
 
-#fig("e09_comparison.png", [Best training loss and test error so far against gradient evaluations, seed 0.], width: 85%) <fig:compare>
+#fig("e09_comparison.png", [Best training loss and test error so far against gradient evaluations, seed 0.], width: 70%) <fig:compare>
 
 L-BFGS reaches every accuracy target with one to two orders of magnitude fewer gradient evaluations
 (@tab:compare, @fig:compare). Each evaluation costs about 1.6× more (line-search bookkeeping, the two-loop
@@ -541,7 +567,7 @@ cheaper per step and robust to noise.
 
 = Interpretation and validation <sec:physics>
 
-#fig("e10_physics.png", [Top left: temperature profiles at 0, 100, 300 and 600 s (solid: exact). Top right: centre temperature, including extrapolation beyond the training window. Bottom: absolute error maps on the test grid.], width: 70%, placement: auto) <fig:physics>
+#fig("e10_physics.png", [Top left: temperature profiles at 0, 100, 300 and 600 s (solid: exact). Top right: centre temperature, including extrapolation beyond the training window. Bottom: absolute error maps on the test grid.], width: 62%, placement: auto) <fig:physics>
 
 #figure(
   table(
