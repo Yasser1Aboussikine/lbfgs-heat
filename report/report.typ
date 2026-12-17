@@ -600,7 +600,7 @@ stochastic gradients and badly scaled inputs, and single precision limits its at
 
 #pagebreak()
 #heading(numbering: none)[Appendix A: Reproducing the results]
-The code is in the private repository `lbfgs-heat`. With `uv` installed:
+The code is public at #link("https://github.com/Yasser1Aboussikine/lbfgs-heat")[github.com/Yasser1Aboussikine/lbfgs-heat]. With `uv` installed:
 ```
 uv sync                                          # Python 3.12, numpy, scipy, torch, matplotlib, pandas
 uv run pytest                                    # 19 verification tests

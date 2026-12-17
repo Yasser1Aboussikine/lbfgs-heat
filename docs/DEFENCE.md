@@ -1,27 +1,31 @@
 # Presentation script and defence preparation
 
-Slides: `report/slides.pdf` (12 slides, 10 minutes). Report: `report/report.pdf`.
+Slides: `report/slides.pdf` (13 slides, 10 minutes). Report: `report/report.pdf`.
 Both are rebuilt with `uv run python report/build.py`.
 
 Every member must be able to explain the method and defend the numerical choices, so **both of you should
 rehearse every slide**, not only your own half. The split below is a suggestion.
 
-## Talk script (about 50 s per slide)
+## Talk script (about 45 s per slide)
 
 | # | Slide | Speaker | Key sentence to land |
 |---|---|---|---|
 | 1 | Title | Yasser | "We built our own L-BFGS and tested when it beats gradient descent." |
-| 2 | The question | Yasser | The engineering question (cooling time) becomes an optimisation question. |
-| 3 | Model and data | Yasser | Exact solution = ground truth; 337 parameters; non-convex and ill-conditioned. |
-| 4 | L-BFGS idea | Yasser | Secant pairs give curvature; two-loop costs 4mn, not n². |
-| 5 | Safeguards and proofs | Hamza | Wolfe ⇒ sᵀy > 0 ⇒ H stays SPD ⇒ always downhill. Only a stationary point is guaranteed. |
-| 6 | Verification | Hamza | Matches explicit BFGS to 1e-10; GD ∝ κ, L-BFGS ∝ √κ; same cost as SciPy and PyTorch. |
-| 7 | Numerical parameters | Hamza | m = 10, η0 = 1; GD diverges exactly where 2/λ_max predicts. |
-| 8 | Convergence and stopping | Hamza | ε = 1e-6 is where tightening stops paying; slow tail explained by flat valley. |
-| 9 | Comparison | Yasser | 610 vs never (GD) vs 13 429 (Adam) evaluations to 0.1 °C; curvature, not step control. |
-| 10 | Stability | Hamza | Two independent L-BFGS codes agree under noise ⇒ model sensitivity, not instability. |
-| 11 | Where it breaks | Hamza | Each safeguard removed produces the failure the theory predicts. |
-| 12 | Answer and conclusions | Yasser | 453.64 s vs exact 453.86 s; when to use L-BFGS and when not. |
+| 2 | Motivation and question | Yasser | A surrogate must be trained; the optimiser decides cost and accuracy. Exact answer: 453.86 s. |
+| 3 | Model and data | Yasser | Exact solution = ground truth; network with 337 parameters; tanh because L-BFGS needs smoothness. |
+| 4 | Why training is hard | Yasser | Ill-conditioned (GD crawls), non-convex (uphill steps possible), flat valleys (weights not unique). |
+| 5 | L-BFGS idea | Yasser | Secant pairs give curvature; two-loop costs 4mn, not n². |
+| 6 | Safeguards and proofs | Hamza | Wolfe ⇒ sᵀy > 0 ⇒ H stays SPD ⇒ always downhill. Only a stationary point is guaranteed. |
+| 7 | Verification | Hamza | Matches explicit BFGS to 1e-10; GD ∝ κ, L-BFGS ∝ √κ; same cost as SciPy and PyTorch. |
+| 8 | Numerical parameters | Hamza | m = 10, η0 = 1; GD diverges exactly where 2/λ_max predicts. |
+| 9 | Convergence and stopping | Hamza | ε = 1e-6 is where tightening stops paying; slow tail explained by flat valley. |
+| 10 | Comparison | Yasser | 610 vs never (GD) vs 13 429 (Adam) evaluations to 0.1 °C; curvature, not step control. |
+| 11 | Stability | Hamza | Two independent L-BFGS codes agree under noise ⇒ model sensitivity, not instability. |
+| 12 | Where it breaks | Hamza | Each safeguard removed produces the failure the theory predicts. |
+| 13 | Answer and conclusions | Yasser | 453.64 s vs exact 453.86 s; when to use L-BFGS and when not. |
+
+13 slides in 10 minutes is about 45 s each. If a rehearsal runs long, shorten slide 7 (verification) or
+slide 9 (convergence) to one sentence each.
 
 ## Likely questions and short answers
 

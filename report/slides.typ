@@ -21,7 +21,7 @@
   place(bottom + right, dy: 0.6cm, text(size: 12pt, fill: gray)[#context counter-slide.display() #h(0.5em) L-BFGS for neural network training])
   pagebreak(weak: true)
 }
-#let img(path, width: 100%) = image("../figures/" + path, width: width)
+#let img(path, width: 100%, height: auto) = image("../figures/" + path, width: width, height: height)
 #let note(body) = block(fill: rgb("#eef4fa"), inset: 10pt, radius: 4pt, width: 100%, body)
 
 // 1
@@ -36,42 +36,49 @@
 ]
 #pagebreak()
 
-#slide[The question][
-  #grid(columns: (1.1fr, 1fr), gutter: 1.2cm,
+#slide[Motivation and question][
+  #grid(columns: (1fr, 1fr), gutter: 1cm,
   [
-    - A hot rod cools through its ends. We want a fast surrogate $hat(T)(x, t; theta)$ of its temperature,\
-      e.g. *when does the centre reach 30 °C?*
-    - The surrogate is a neural network, so we must solve
-      $ min_theta cal(L)(theta) = 1/N sum_i (hat(T)_i - T_i)^2 $
-    - Gradient descent is the standard method, but it depends on the step size and the conditioning.
-    #note[*Question:* can L-BFGS train the network more efficiently and reliably than GD, and how do its numerical parameters affect convergence, stability and accuracy?]
+    - Engineers need temperature fields again and again. A *surrogate* (here a small neural network) answers instantly once trained.
+    - Training = minimising the error over the network's parameters: an *optimisation problem*.
   ],
-  img("e10_physics.png"),
+  [
+    - The *optimiser* decides cost, accuracy and whether training works at all.
+    - Test case with an *exact* answer: a cooling rod. *When does its centre reach 30 °C?*
+  ],
   )
+  #align(center, img("e00_heat_problem.png", width: auto, height: 6.6cm))
+  #note[*Question:* can L-BFGS train the network more efficiently and reliably than gradient descent, and how do its numerical parameters affect convergence, stability and accuracy?]
 ]
 
 #slide[Model and data][
-  #grid(columns: (1fr, 1fr), gutter: 1.2cm,
+  #grid(columns: (0.9fr, 1.1fr), gutter: 0.8cm,
   [
     *Physics* (1D, constant $D$, no heat source)
     $ (partial T)/(partial t) = D (partial^2 T)/(partial x^2), quad T(0,t) = T(L,t) = 20 "°C" $
-    $ T(x, 0) = 20 + 60 sin(pi x\/L) $
-    $L = 0.5$ m, $D = 10^(-4)$ m²/s, $t in [0, 600]$ s.
+    *Exact solution* (ground truth)
+    $ T = 20 + 60 sin(pi x\/L) e^(-t\/tau), quad tau approx 253 "s" $
+    Centre at 30 °C: $t^* = 453.86$ s.
 
-    *Exact solution* (gives data and ground truth)
-    $ T = 20 + 60 sin(pi x\/L) e^(-t\/tau), quad tau = L^2\/(D pi^2) approx 253 "s" $
-    Centre at 30 °C: $t^* = tau ln 6 = 453.86$ s.
+    *Data:* 1 000 random training points, 101 × 61 test grid. Inputs scaled to $[-1, 1]$.
+
+    *Training:* $min_theta cal(L)(theta) = 1/N sum_i (hat(T)_i - T_i)^2$ over 337 numbers $theta$.
   ],
   [
-    *Network* $2 -> 16 -> 16 -> 1$, tanh: $n = 337$ parameters.
-
-    *Data:* 1 000 random training points, 200 validation, 101 × 61 test grid.
-    Inputs scaled to $[-1, 1]$, temperature to $[0, 1]$.
-
-    *Why it is hard*
-    - non-convex: 145 negative Hessian eigenvalues at start
-    - ill-conditioned: positive eigenvalues span $10^(-11)$ to $10^2$
+    #img("e00_network.png")
+    #text(size: 15pt)[Each neuron: $h = tanh(w dot "inputs" + b)$. tanh is smooth, which L-BFGS needs.]
   ],
+  )
+]
+
+#slide[Why training is hard][
+  #align(center, img("e00_challenges.png", width: auto, height: 8.6cm))
+  #set text(size: 15pt)
+  #show math.equation: set text(size: 15pt)
+  #grid(columns: (1fr, 1fr, 1fr), gutter: 0.8cm,
+  [*Ill-conditioned:* curvature differs by $10^9$ or more between directions. GD must use $alpha < 2\/lambda_max$, so it crawls along flat directions (cost $prop kappa$).],
+  [*Non-convex:* 145 of 337 directions curve downwards at the start. A Newton-type step can point uphill, so safeguards are needed.],
+  [*Flat valleys:* $>10^(26)$ equivalent weight vectors. Compare temperatures, never weights; the final convergence is slow.],
   )
 ]
 
