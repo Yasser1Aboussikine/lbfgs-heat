@@ -41,7 +41,10 @@ below a safe temperature, or to decide when a heat-treated piece can be handled.
 numerical solver of the heat equation (finite differences or finite elements). It is accurate but must be
 rerun for every question. A *surrogate model* is a cheap formula, fitted once, that returns the temperature at
 any point and time almost instantly and can be differentiated exactly. Small neural networks are a popular
-choice of surrogate because they can represent smooth fields with few parameters.
+choice of surrogate because they can represent smooth fields with few parameters. The rod studied here is
+simple enough to have an exact solution, so in practice it would not need a surrogate. We use it as a test
+case where every prediction can be checked, and study the step that is the same in every real application:
+training the network.
 
 Fitting the surrogate, called *training*, means choosing its parameters so that it agrees with known
 temperatures. This is an *unconstrained nonlinear optimisation problem*, the same family as solving
