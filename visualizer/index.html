@@ -413,7 +413,7 @@ const OUT = {
   ls: () => 'Stopped: line search failed',
 };
 
-let R = {}, maxF = 0, colors = {}, ready = false, grid = null;
+let cam = null, R = {}, maxF = 0, colors = {}, ready = false, grid = null;
 
 const Z = f => S.zs === 'log' ? Math.log10(1 + Math.max(f, 0)) : f;
 const color = id => getComputedStyle($('pc-' + id)).color;
@@ -464,6 +464,7 @@ function pathsAt(k) {
 
 function drawAll() {
   if (!ready) return;
+  if (cam) keepCamera();
   readColors();
   buildGrid();
   const F = FNS[S.fn], ink = colors.ink, rule = colors.rule;
@@ -479,7 +480,7 @@ function drawAll() {
     margin: {l: 0, r: 0, t: 0, b: 0}, paper_bgcolor: 'rgba(0,0,0,0)', showlegend: false, uirevision: S.fn,
     font: {family: 'Inter, system-ui, sans-serif', color: ink, size: 12},
     scene: {xaxis: ax(F.labels[0], F.xr), yaxis: ax(F.labels[1], F.yr), zaxis: ax(S.zs === 'log' ? 'log10(1 + loss)' : 'loss'),
-      aspectmode: 'manual', aspectratio: {x: 1, y: 1, z: 0.65}, camera: {eye: {x: 1.2, y: -1.3, z: 0.95}}},
+      aspectmode: 'manual', aspectratio: {x: 1, y: 1, z: 0.65}, camera: cam || {eye: {x: 1.2, y: -1.3, z: 0.95}}},
   }, {displayModeBar: false, responsive: true});
 
   const cont = {type: 'contour', x: grid.c.xs, y: grid.c.ys, z: grid.c.z, colorscale: scale(), showscale: false, ncontours: 28,
@@ -544,7 +545,12 @@ function drawFrame() {
 }
 
 let grab = false;
+function keepCamera() {
+  const gd = $('surf'), sc = gd._fullLayout?.scene?._scene;
+  if (sc && gd.layout?.scene) { cam = sc.getCamera(); gd.layout.scene.camera = cam; }
+}
 function frame3(P) {
+  keepCamera();
   const lift = (grid.zhi - grid.zlo) * 0.012;
   Plotly.restyle('surf', {x: P.map(a => a.map(q => q.x)), y: P.map(a => a.map(q => q.y)), z: P.map(a => a.map(q => Z(q.f) + lift)),
     'marker.size': P.map(a => a.map((_, j) => j === a.length - 1 ? 6 : 2.5))}, [1, 2, 3, 4]);
@@ -609,7 +615,7 @@ function loop() {
 function setStart(x, y) { S.x0 = x; S.y0 = y; changed(true); }
 
 function bind() {
-  $('fn').addEventListener('change', e => { S.fn = e.target.value; const F = FNS[S.fn]; S.x0 = F.start[0]; S.y0 = F.start[1]; S.zs = F.zs; S.alpha = F.a; renderParams(); changed(true); });
+  $('fn').addEventListener('change', e => { S.fn = e.target.value; const F = FNS[S.fn]; S.x0 = F.start[0]; S.y0 = F.start[1]; S.zs = F.zs; S.alpha = F.a; cam = null; renderParams(); changed(true); });
   $('zs').addEventListener('change', e => { S.zs = e.target.value; changed(false); });
   $('x0').addEventListener('change', e => { const v = parseFloat(e.target.value); if (isFinite(v)) setStart(v, S.y0); });
   $('y0').addEventListener('change', e => { const v = parseFloat(e.target.value); if (isFinite(v)) setStart(S.x0, v); });
@@ -659,6 +665,7 @@ function start(saved) {
     for (const w of ['w1', 'w2', 'w3']) $(w).remove();
     drawAll();
     drawFrame();
+    $('surf').on('plotly_relayout', e => { const c = e['scene.camera']; if (c) { cam = c; $('surf').layout.scene.camera = c; } });
     $('cont').on('plotly_click', e => { const q = e.points && e.points[0]; if (q && isFinite(q.x) && isFinite(q.y)) setStart(+q.x, +q.y); });
     const sizer = new ResizeObserver(es => { for (const e of es) if (e.target.data) Plotly.Plots.resize(e.target); });
     for (const id of ['surf', 'cont', 'loss']) sizer.observe($(id));
