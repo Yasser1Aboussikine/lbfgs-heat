@@ -40,6 +40,10 @@ gradient norm, number of gradient evaluations, step size and (for L-BFGS) sᵀy 
 The report and slides are in `report/report.pdf` and `report/slides.pdf` (Typst sources next to them;
 rebuild with `uv run python report/build.py`). Talk script and defence Q&A: [`docs/DEFENCE.md`](docs/DEFENCE.md).
 
+Interactive optimiser explorer: open [`visualizer/index.html`](visualizer/index.html) in a browser (needs internet
+for the plotting library). It animates gradient descent, Newton, BFGS and L-BFGS on 2D loss surfaces, with
+sliders for the step size, condition number, L-BFGS memory, line search and start point.
+
 Results (CSV) and figures are committed in `results/` and `figures/`. The findings are summarised in
 [`docs/RESULTS.md`](docs/RESULTS.md), organised by report section. The plan is in
 [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md).
