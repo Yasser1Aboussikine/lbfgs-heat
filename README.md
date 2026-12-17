@@ -49,6 +49,7 @@ Run the scripts in this order (E02 picks the GD step that later experiments use)
 
 | Script | What it does | Time |
 |---|---|---|
+| `experiments/e00_illustrations.py` | explanatory figures for the report: heat problem, network, why training is hard | 1 min |
 | `experiments/e01_quadratic.py` | verification: cost vs condition number κ | 1 min |
 | `experiments/e02_gd_tuning.py` | GD step sweep and the 2/λ_max stability limit | 10 min |
 | `experiments/e03_main_run.py` | one L-BFGS and one GD run on the heat problem | 20 s |

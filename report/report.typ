@@ -11,7 +11,7 @@
 #set table(stroke: (x, y) => if y == 0 { (bottom: 0.6pt) } else { none }, inset: (x: 5pt, y: 3pt))
 #show figure.where(kind: table): set figure.caption(position: top)
 
-#let fig(path, caption, width: 100%) = figure(image("../figures/" + path, width: width), caption: caption)
+#let fig(path, caption, width: 100%, placement: none) = figure(image("../figures/" + path, width: width), caption: caption, placement: placement)
 
 #align(center)[
   #text(size: 16pt, weight: "bold")[Numerical Investigation of L-BFGS for Neural Network Training:\ Convergence, Stability, and Computational Efficiency]
@@ -33,43 +33,229 @@
   updates, with badly scaled inputs, in single precision and with mini-batch gradients.
 ]
 
-= Problem definition and mathematical model
+= Motivation
 
-== The engineering question
-A metal rod of length $L = 0.5$ m starts with a hot sinusoidal temperature profile and cools through its
-ends, which are held at 20 °C. We want a fast, smooth surrogate $hat(T)(x, t; theta)$ of its temperature that
-can answer questions such as _when does the centre of the rod fall to 30 °C?_ The surrogate is a neural
-network, so the engineering question becomes a numerical one: *can L-BFGS train the network more efficiently
-and reliably than gradient descent, and how do its numerical parameters affect convergence, stability and
-accuracy?*
+== Why train a neural network on a heat problem?
+Engineers evaluate temperature fields all the time: to size a cooling system, to check that a part stays
+below a safe temperature, or to decide when a heat-treated piece can be handled. The usual tool is a
+numerical solver of the heat equation (finite differences or finite elements). It is accurate but must be
+rerun for every question. A *surrogate model* is a cheap formula, fitted once, that returns the temperature at
+any point and time almost instantly and can be differentiated exactly. Small neural networks are a popular
+choice of surrogate because they can represent smooth fields with few parameters.
 
-== Governing equation and data
-Assuming one-dimensional conduction, constant diffusivity and no internal heat generation, the temperature
-satisfies
-$ (partial T)/(partial t) = D (partial^2 T)/(partial x^2), quad T(0, t) = T(L, t) = 20 "°C", quad T(x, 0) = 20 + 60 sin(pi x / L), $
-with $D = 10^(-4)$ m²/s (a metal such as aluminium is of this order). The exact solution is a single
-decaying Fourier mode,
+Fitting the surrogate, called *training*, means choosing its parameters so that it agrees with known
+temperatures. This is an *unconstrained nonlinear optimisation problem*, the same family as solving
+nonlinear equations with Newton's method in this course. The algorithm used to solve it, the *optimiser*,
+decides how much computation the fit costs, how accurate it becomes, and whether it works at all. That is a
+numerical-methods question, and it is the subject of this report.
+
+== Why L-BFGS?
+The default optimiser for neural networks is *gradient descent* (GD): repeatedly take a small step in the
+direction in which the error decreases fastest. It is simple, but it is slow when the error surface is
+shaped like a long narrow valley, and it diverges if the step is too large (@sec:challenges explains both
+effects). Newton's method avoids these problems by using second derivatives, but it needs the full matrix of
+second derivatives (the Hessian), which is expensive to form and to invert. *L-BFGS* sits in between: it
+builds an approximation of the inverse Hessian from the last few gradients it has seen, at a cost close to
+that of GD. It is widely used for small, smooth scientific fitting problems like ours. It also has known
+weaknesses, so it is worth testing carefully rather than assuming it is better.
+
+== What we do
+We use a case where the *exact* temperature is known, so that every error can be measured precisely: a
+metal rod cooling through its ends. We sample the exact solution, train a small network on the samples, and
+compare L-BFGS, which we implement ourselves, with gradient descent. @fig:pipeline shows the workflow. The
+study has four objectives:
++ *Implement* L-BFGS correctly (two-loop recursion, line search, safeguards, stopping rules) and *verify* it.
++ *Measure* how its numerical parameters (memory, step size, tolerance) affect cost and accuracy.
++ *Analyse* its convergence and stability, and find the cases where it *fails* and explain why.
++ *Compare* it with gradient descent and *use* the trained surrogate to answer an engineering question:
+  _when does the centre of the rod cool to 30 °C?_
+
+#let stage(title, body) = box(width: 100%, height: 5.2em, inset: 5pt, radius: 3pt, stroke: 0.6pt + rgb("#1f5f99"), fill: rgb("#eef4fa"))[
+  #set text(size: 8.5pt)
+  #set par(justify: false)
+  *#title* \ #body
+]
+#figure(
+  grid(
+    columns: (1fr, auto, 1fr, auto, 1fr, auto, 1fr, auto, 1fr),
+    column-gutter: 3pt,
+    align: horizon,
+    stage[Step 1: Physics][Heat equation and its exact solution $T(x, t)$],
+    $->$,
+    stage[Step 2: Data][1 000 samples $(x_i, t_i, T_i)$ of the exact solution],
+    $->$,
+    stage[Step 3: Model][Network $hat(T)(x, t; theta)$ with 337 parameters $theta$],
+    $->$,
+    stage[Step 4: Optimiser][Minimise the error $cal(L)(theta)$ with GD or L-BFGS (the studied part)],
+    $->$,
+    stage[Step 5: Use and check][Predict the 30 °C time; compare with the exact answer],
+  ),
+  caption: [Workflow of the study. Steps 1–3 define the problem; step 4 is the numerical method under study; step 5 validates the result.],
+) <fig:pipeline>
+
+The report follows the six parts required by the project: the problem and model (@sec:problem), the method
+(@sec:method), its numerical parameters (@sec:params), convergence, stability and error analysis
+(@sec:conv), the comparison with gradient descent (@sec:compare), and the physical interpretation and
+validation (@sec:physics).
+
+= Problem definition and mathematical model <sec:problem>
+
+== The physical system
+A metal rod of length $L = 0.5$ m is heated so that its temperature rises to 80 °C in the middle and falls
+smoothly to 20 °C at the ends. From time $t = 0$ its two ends are held at 20 °C (for example by contact with a
+large body at room temperature), and the rod cools by conducting heat towards them. We assume that heat flows
+only along the rod (one dimension), that the material properties are constant, and that no heat is generated
+or lost through the side surface. Under these assumptions the temperature $T(x, t)$ obeys the *heat
+equation*
+$ (partial T)/(partial t) = D (partial^2 T)/(partial x^2), quad 0 < x < L, quad 0 < t <= 600 "s". $ <eq:heat>
+The left side is the rate at which the temperature changes at a point. The right side says that a point
+cools when it is hotter than the average of its neighbours (negative curvature of the profile), and the
+*thermal diffusivity* $D$ sets how fast this happens. We take $D = 10^(-4)$ m²/s, the order of magnitude of
+aluminium. The boundary and initial conditions are
+$ T(0, t) = T(L, t) = 20 "°C", quad T(x, 0) = 20 + 60 sin(pi x \/ L). $
+
+== Exact solution
+Because the initial profile is a single sine wave that already satisfies the boundary conditions, separation
+of variables gives the exact solution in closed form:
 $ T(x, t) = 20 + 60 sin(pi x / L) e^(-t \/ tau), quad tau = L^2 / (D pi^2) approx 253 "s". $ <eq:exact>
-We simulate $t in [0, 600]$ s, about $2.4 tau$, during which the centre cools from 80 °C to 25.6 °C.
-The centre reaches 30 °C at $t^* = tau ln 6 = 453.86$ s. Data come from @eq:exact: $N = 1000$ training
-points sampled uniformly in $[0, L] times [0, 600]$, 200 validation points, and a 101 × 61 test grid
-($Delta x = 5$ mm, $Delta t = 10$ s).
+The shape of the profile never changes; it only shrinks exponentially with time constant $tau$
+(@fig:heat). Over the simulated 600 s ($approx 2.4 tau$) the centre cools from 80 °C to 25.6 °C. Setting
+$T(L\/2, t^*) = 30$ °C gives the answer to our engineering question: $t^* = tau ln 6 = 453.86$ s.
 
-== Learning problem
-A fully connected network $2 -> 16 -> 16 -> 1$ with tanh activations maps $(x, t)$ to $hat(T)$. It has
-$n = 337$ weights and biases, collected in $theta$. Inputs are scaled to $[-1, 1]$ and the target to
-$tilde(T) = (T - 20)\/60 in [0, 1]$. Training minimises the mean squared error
-$ cal(L)(theta) = 1/N sum_(i=1)^N (hat(tilde(T))(x_i, t_i; theta) - tilde(T)_i)^2. $
-All errors are reported in °C after undoing the scaling.
+We chose a problem with an exact solution on purpose. It is the ground truth against which every
+prediction is checked, so any error we measure comes from the network and its training, not from a
+reference solver.
 
-== Numerical challenges
-$cal(L)$ is smooth ($C^infinity$, because tanh is) and bounded below by 0, but it is non-convex and badly
-conditioned. At the initial weights the Hessian has 145 negative eigenvalues and largest eigenvalue
-$lambda_max = 5.45$. At a trained solution its positive eigenvalues span more than eleven orders of
-magnitude ($4.5 times 10^(-11)$ to 42). Gradient descent's speed is governed by this conditioning, which
-motivates a method that uses curvature information without forming the $337 times 337$ Hessian.
+#fig("e00_heat_problem.png", [The heat-conduction problem. Left: exact temperature over position and time, with the 1 000 random training points in white. Middle: the profile keeps its shape and decays. Right: the centre temperature and the time at which it reaches 30 °C.]) <fig:heat>
 
-= The method: limited-memory BFGS
+== Data
+The network learns only from samples of @eq:exact; it never sees the equation itself.
+- *Training set:* $N = 1000$ points $(x_i, t_i)$ drawn uniformly at random in $[0, L] times [0, 600]$, with
+  their exact temperatures $T_i$. These are used to fit the parameters.
+- *Validation set:* 200 other random points, used only to choose the GD step size.
+- *Test set:* a regular 101 × 61 grid ($Delta x = 5$ mm, $Delta t = 10$ s), never used in training. All
+  reported errors are measured here, so they show how well the network fills the gaps between training
+  points.
+Each random seed draws a new training set and new initial weights, so repeating runs over seeds tests both
+sources of randomness.
+
+== The neural network
+@fig:network shows the network. It takes the two numbers $(x, t)$ and returns one temperature. In between
+are two *hidden layers* of 16 *neurons* each. A neuron forms a weighted sum of its inputs, adds a constant
+(the *bias*) and passes the result through the function $tanh$, which is smooth, S-shaped and bounded in
+$(-1, 1)$. Written layer by layer, with $z = (x, t)$ after scaling,
+$ h_1 = tanh(W_1 z + b_1), quad h_2 = tanh(W_2 h_1 + b_2), quad hat(tilde(T)) = W_3 h_2 + b_3, $ <eq:mlp>
+where $W_1 in RR^(16 times 2)$, $W_2 in RR^(16 times 16)$ and $W_3 in RR^(1 times 16)$ are weight matrices,
+$b_1, b_2 in RR^16$ and $b_3 in RR$ are biases, and $tanh$ acts on each entry. Counting entries gives
+$48 + 272 + 17 = 337$ numbers. We stack them into one vector $theta in RR^337$: *training means finding the
+337 numbers $theta$.* Combining many smooth S-shaped functions lets the network represent smooth fields such
+as @eq:exact.
+
+#fig("e00_network.png", [The $2 -> 16 -> 16 -> 1$ network. Every line is one weight; the boxes count the weights and biases of each layer.], width: 72%) <fig:network>
+
+*Design choices.*
+- *tanh, not ReLU.* L-BFGS approximates second derivatives, so the loss must be smooth. tanh is infinitely
+  differentiable; the popular ReLU has a kink at zero.
+- *Scaling.* The raw inputs differ by three orders of magnitude ($x <= 0.5$ m, $t <= 600$ s). We map both
+  to $[-1, 1]$ and the temperature to $tilde(T) = (T - 20)\/60 in [0, 1]$, so that all quantities are of
+  order one (@sec:challenges explains why this matters). Predictions are converted back with
+  $T = 20 + 60 tilde(T)$, and all errors are reported in °C.
+- *Size.* With 337 parameters for 1 000 data points the network is large enough to fit the field to
+  hundredths of a degree (@sec:conv) and small enough that the full Hessian can be computed to analyse the
+  optimisation.
+- *Initial weights* are random (Glorot normal), biases start at zero. Every method starts from exactly the
+  same $theta_0$ for a given seed.
+
+== The optimisation problem
+Training minimises the *mean squared error* between network and data,
+$ min_(theta in RR^337) cal(L)(theta) = 1/N sum_(i=1)^N (hat(tilde(T))(x_i, t_i; theta) - tilde(T)_i)^2. $ <eq:loss>
+$cal(L)$ is zero only if the network reproduces every training temperature. Both GD and L-BFGS need its
+*gradient* $g = nabla cal(L)(theta) in RR^337$: the direction in which the loss increases fastest. It is
+computed exactly (to rounding) by *automatic differentiation* (backpropagation): one pass through the network
+to evaluate @eq:mlp on all 1 000 points, and one backward pass applying the chain rule. We call this pair of
+passes *one gradient evaluation*. It dominates the cost of every method and is our unit of computational
+cost.
+
+== Numerical challenges <sec:challenges>
+Minimising @eq:loss looks like a standard calculus problem: set $nabla cal(L)(theta) = 0$ and solve. In
+practice it is hard, for the reasons below. @fig:challenges illustrates them and @tab:challenges summarises
+how we deal with each.
+
+#fig("e00_challenges.png", [Why training is hard. (a) A 2D quadratic valley with curvature 25 times larger in one direction than the other: GD needs 142 steps and zig-zags across the valley; L-BFGS needs 5. (b) All 337 eigenvalues of the Hessian of the network loss, at the initial weights and after training (seed 0). (c) The real loss along the eigenvector of the largest eigenvalue (curved upwards) and of the most negative eigenvalue (curved downwards) at the initial weights.]) <fig:challenges>
+
+*1. No formula for the solution, so we iterate.* $nabla cal(L)(theta) = 0$ is a system of 337 nonlinear
+equations with no closed-form solution. Every method therefore starts from a guess $theta_0$ and improves it
+step by step, $theta_(k+1) = theta_k + eta_k p_k$, where $p_k$ is a search direction and $eta_k$ a step
+length. The methods differ in how they choose $p_k$ and $eta_k$.
+
+*2. Curvature, the Hessian and its eigenvalues.* To understand the difficulties we need the *Hessian*
+$nabla^2 cal(L)(theta)$, the $337 times 337$ matrix of second derivatives. Near a point $theta$, the loss
+behaves like the quadratic $cal(L)(theta + d) approx cal(L)(theta) + g^top d + 1/2 d^top nabla^2 cal(L) d$.
+The Hessian is symmetric, so it has 337 real eigenvalues $lambda_i$ with orthogonal eigenvectors $v_i$. Each
+$lambda_i$ is the *curvature* of the loss along $v_i$: $lambda_i > 0$ means the loss curves upwards in that
+direction (a valley), $lambda_i < 0$ that it curves downwards (a hilltop), and $lambda_i approx 0$ that it is
+almost flat. We computed all of them with automatic differentiation (@fig:challenges b).
+
+*3. Ill-conditioning makes gradient descent slow.* The *condition number* $kappa = lambda_max \/ lambda_min$
+(over the positive eigenvalues) measures how elongated the valley is. It controls GD as follows.
+- In the steepest direction, GD with step $alpha$ multiplies the error by $(1 - alpha lambda_max)$ each step.
+  If $alpha > 2\/lambda_max$ this factor is larger than 1 in size and the iteration *diverges*. So the step
+  must be small: $alpha < 2\/lambda_max$.
+- In the flattest direction the error is multiplied by $(1 - alpha lambda_min)$. With
+  $alpha < 2\/lambda_max$ this is at least $1 - 2\/kappa$: progress is tiny when $kappa$ is large.
+- So GD needs a number of steps proportional to $kappa$. In @fig:challenges a, with only $kappa = 25$, GD
+  bounces between the walls of the valley and needs 142 steps.
+For our network the positive eigenvalues range from about 5 down to $10^(-8)$ at the start, and from 38 down
+to $10^(-11)$ after training (@fig:challenges b). $kappa$ is astronomically large, so GD makes almost no
+progress in the flat directions. A method that rescales the step in every direction by the local curvature,
+like Newton's method, removes this dependence on $kappa$; L-BFGS approximates such a method.
+
+*4. Non-convexity: the loss is not a simple bowl.* At the initial weights 145 of the 337 eigenvalues are
+negative (@fig:challenges b): along those directions the loss curves downwards. @fig:challenges c shows this
+on the real loss: along the top eigenvector it is a valley, along the most negative one it is a hilltop. Three
+consequences follow.
+- There can be many minima and saddle points; no method can guarantee the best one. The theory of
+  @sec:method only guarantees a *stationary point* ($nabla cal(L) = 0$).
+- A pure Newton step $-(nabla^2 cal(L))^(-1) g$ can point *uphill* when the Hessian has negative
+  eigenvalues. L-BFGS avoids this only if its Hessian approximation stays positive definite, which is why we
+  need a line search and a curvature safeguard (@sec:method).
+- The convergence-rate theorems for L-BFGS assume a convex function, so they do not apply directly; we check
+  the behaviour numerically instead.
+
+*5. Flat directions: many equally good solutions.* After training, many eigenvalues are almost zero (about
+120 are tiny and negative, around $-10^(-7)$, and many are tiny and positive). The minimum is therefore not
+a single point but a flat valley. One reason is symmetry: swapping two neurons of a hidden layer, together
+with their weights, gives exactly the same network, so every solution has more than $10^(26)$ identical copies.
+Consequences: (i) the final iterations are slow, because there is almost no slope to follow; (ii) two runs
+can end with very different weights but the same temperature field, so *we judge solutions by their
+predicted temperatures, never by their weights.*
+
+*6. Scaling of the data.* The eigenvalues depend on the units of the inputs. With unscaled inputs
+($t$ up to 600) the largest eigenvalue grows from 5.4 to 162, which worsens $kappa$ and forces GD to take even
+smaller steps. This is why we scale the inputs (@sec:failures measures the effect).
+
+*7. Finite precision.* The useful decreases of the loss late in training are tiny compared with its value.
+In single precision (float32, about 7 significant digits) they become invisible below a relative change of
+about $10^(-7)$, and the line search can no longer tell a better point from a worse one. We therefore
+compute in double precision (float64, about 16 digits).
+
+#figure(
+  table(
+    columns: (auto, 1fr, 1fr),
+    align: left,
+    table.header[*Challenge*][*Consequence*][*How this study handles it*],
+    [No closed-form solution], [Iterative method needed], [Compare two iterative methods at equal cost],
+    [Ill-conditioning ($kappa$ huge)], [GD needs tiny steps, progress $prop 1\/kappa$], [L-BFGS rescales steps with approximate curvature],
+    [Step too large], [GD diverges if $alpha > 2\/lambda_max$], [Measure $lambda_max$; line search for L-BFGS],
+    [Non-convexity], [Uphill directions; only a stationary point is guaranteed], [Wolfe line search, curvature safeguard, restarts],
+    [Flat valleys, symmetries], [Slow final convergence; weights not unique], [Judge by temperatures; tolerance study],
+    [Input scaling], [Worse conditioning], [Inputs scaled to $[-1, 1]$; tested without],
+    [Rounding], [Progress invisible in float32], [float64; float32 tested as a failure case],
+  ),
+  caption: [Numerical challenges of the training problem and how we address them.],
+) <tab:challenges>
+
+= The method: limited-memory BFGS <sec:method>
 
 == Quasi-Newton idea
 Newton's method takes the step $p_k = -nabla^2 cal(L)(theta_k)^(-1) g_k$, where $g_k = nabla cal(L)(theta_k)$.
@@ -141,7 +327,7 @@ forward and backward pass over 1 000 points. *Limitations:* L-BFGS needs exact, 
 (@sec:failures shows it breaks with mini-batches). It needs a line search to be robust. It can only promise
 a stationary point. Its theory gives no rate for non-convex problems.
 
-= Parametrisation and implementation
+= Parametrisation and implementation <sec:params>
 
 #figure(
   table(
@@ -181,7 +367,7 @@ $m = 10$ (0.012 °C for both 10 and 20). The line search accepts its first trial
 up in the time per evaluation. We use $m = 10$: further memory only speeds up the early phase and doubles
 storage.
 
-#fig("e04_memory.png", [Memory sweep, 10 seeds. Left: gradient evaluations to reach loss $10^(-5)$. Middle: final test RMSE. Right: training loss of seed 0.]) <fig:memory>
+#fig("e04_memory.png", [Memory sweep, 10 seeds. Left: gradient evaluations to reach loss $10^(-5)$. Middle: final test RMSE. Right: training loss of seed 0.], width: 90%) <fig:memory>
 
 == Initial step $eta_0$
 #figure(
@@ -210,7 +396,7 @@ is used as the GD baseline. The right panel shows an interesting effect: for $al
 $lambda_max$ equals 9.99, 6.66 and 4.02, i.e. exactly $2\/alpha$. GD drifts to regions whose curvature sits
 at its own stability limit, the "edge of stability" @cohen.
 
-#fig("e02_gd_sweep.png", [GD step sweep, 5 seeds, 20 000 evaluations. Left: validation loss (diverged seeds annotated); dotted line: $2\/lambda_max$ at the initial weights. Right: largest Hessian eigenvalue at the end of training against $2\/alpha$.], width: 85%) <fig:gd>
+#fig("e02_gd_sweep.png", [GD step sweep, 5 seeds, 20 000 evaluations. Left: validation loss (diverged seeds annotated); dotted line: $2\/lambda_max$ at the initial weights. Right: largest Hessian eigenvalue at the end of training against $2\/alpha$.], width: 75%) <fig:gd>
 
 = Convergence, stability and error analysis <sec:conv>
 
@@ -228,7 +414,7 @@ decade. L-BFGS ($m = 10$) needs 31, 99, 324 and 1 035, about 3.2× per decade, i
 the rate of conjugate gradients. On the same quadratic with $kappa = 10^3$, SciPy's L-BFGS-B needs 221
 iterations against our 241.
 
-#fig("e01_quadratic.png", [Quadratic verification: gradient evaluations to reach $norm(g) < 10^(-6)$ against the condition number.], width: 55%) <fig:quad>
+#fig("e01_quadratic.png", [Quadratic verification: gradient evaluations to reach $norm(g) < 10^(-6)$ against the condition number.], width: 48%) <fig:quad>
 
 == Convergence study and stopping criterion
 We ran L-BFGS with an unreachable tolerance ($10^(-9)$) and read off where each looser $epsilon$ would have
@@ -314,7 +500,7 @@ high-accuracy targets.
 
 #fig("e08_failures.png", [Left: network training with and without the line search and safeguard. Middle: double-well function, showing the curvature safeguard at work. Right: mini-batch L-BFGS against mini-batch SGD.]) <fig:fail>
 
-= Comparative evaluation
+= Comparative evaluation <sec:compare>
 
 We compare our L-BFGS with GD (best $alpha = 0.1$) and GD with the same Armijo line search. Three
 references help interpret the results: SciPy's L-BFGS-B @byrd, PyTorch's LBFGS, and Adam (learning rate
@@ -335,7 +521,7 @@ budget.
   caption: [Comparison over 10 seeds (medians). Timings are from separate runs without test-error logging, single thread.],
 ) <tab:compare>
 
-#fig("e09_comparison.png", [Best training loss and test error so far against gradient evaluations, seed 0.]) <fig:compare>
+#fig("e09_comparison.png", [Best training loss and test error so far against gradient evaluations, seed 0.], width: 85%) <fig:compare>
 
 L-BFGS reaches every accuracy target with one to two orders of magnitude fewer gradient evaluations
 (@tab:compare, @fig:compare). Each evaluation costs about 1.6× more (line-search bookkeeping, the two-loop
@@ -350,9 +536,9 @@ small to moderate, and an accurate fit is required, as here. It is not worth it 
 large data sets (@tab:fail, mini-batch row), or when a rough fit is enough: there the simpler methods are
 cheaper per step and robust to noise.
 
-= Interpretation and validation
+= Interpretation and validation <sec:physics>
 
-#fig("e10_physics.png", [Top left: temperature profiles at 0, 100, 300 and 600 s (solid: exact). Top right: centre temperature, including extrapolation beyond the training window. Bottom: absolute error maps on the test grid.], width: 90%) <fig:physics>
+#fig("e10_physics.png", [Top left: temperature profiles at 0, 100, 300 and 600 s (solid: exact). Top right: centre temperature, including extrapolation beyond the training window. Bottom: absolute error maps on the test grid.], width: 70%, placement: auto) <fig:physics>
 
 #figure(
   table(
