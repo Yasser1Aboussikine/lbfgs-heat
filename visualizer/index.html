@@ -8,8 +8,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Source+Serif+4:opsz,wght@8..60,600&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#e6edf0);--mute:light-dark(#56636b,#a3b3bb);--panel:light-dark(#e3ecf0,#18262d);--rule:light-dark(#c9d6dc,#2b3c45);--red:#e3120b;--slate:light-dark(#2e6f8e,#7bb6d3);--gd:#e3120b;--newton:light-dark(#1f5fbf,#78a6ff);--bfgs:light-dark(#c77700,#f2a93b);--lbfgs:var(--ink)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root{color-scheme:light;--bg:light-dark(#fff,#10191e);--ink:light-dark(#121212,#e6edf0);--mute:light-dark(#56636b,#a3b3bb);--panel:light-dark(#e3ecf0,#18262d);--rule:light-dark(#c9d6dc,#2b3c45);--red:#e3120b;--slate:light-dark(#2e6f8e,#7bb6d3);--gd:#e3120b;--newton:light-dark(#1f5fbf,#78a6ff);--bfgs:light-dark(#c77700,#f2a93b);--lbfgs:var(--ink)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:light}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
@@ -151,7 +151,7 @@ footer{border-top:1px solid var(--rule);color:var(--mute);font-size:14px}
         <label for="speed" style="min-width:150px"><span class="row">Speed <b id="speedv"></b></span><input id="speed" type="range" min="1" max="30" step="1"></label>
       </div>
       <div class="plots">
-        <div class="plot"><span class="cap">3D surface, drag to rotate</span><div id="surf"></div><div class="wait" id="w1">Loading the plotting library…</div></div>
+        <div class="plot"><span class="cap">3D surface: drag to rotate, scroll to zoom</span><div id="surf"></div><div class="wait" id="w1">Loading the plotting library…</div></div>
         <div class="plot"><span class="cap">Contour map, click to set the start</span><div id="cont"></div><div class="wait" id="w2">Loading…</div></div>
       </div>
       <div class="lower">
@@ -535,13 +535,19 @@ function drawFrame() {
   $('frame').value = S.frame;
   $('framev').textContent = 'Iteration ' + S.frame + ' of ' + maxF;
   if (!ready) return;
-  const F = FNS[S.fn], P = pathsAt(S.frame), lift = (grid.zhi - grid.zlo) * 0.012;
-  Plotly.restyle('surf', {x: P.map(a => a.map(q => q.x)), y: P.map(a => a.map(q => q.y)), z: P.map(a => a.map(q => Z(q.f) + lift)),
-    'marker.size': P.map(a => a.map((_, j) => j === a.length - 1 ? 6 : 2.5))}, [1, 2, 3, 4]);
+  const P = pathsAt(S.frame);
+  if (!grab) frame3(P);
   Plotly.restyle('cont', {x: P.map(a => a.map(q => q.x)), y: P.map(a => a.map(q => q.y)),
     'marker.size': P.map(a => a.map((_, j) => j === a.length - 1 ? 10 : 4))}, [1, 2, 3, 4]);
   drawLoss(false);
   drawTable();
+}
+
+let grab = false;
+function frame3(P) {
+  const lift = (grid.zhi - grid.zlo) * 0.012;
+  Plotly.restyle('surf', {x: P.map(a => a.map(q => q.x)), y: P.map(a => a.map(q => q.y)), z: P.map(a => a.map(q => Z(q.f) + lift)),
+    'marker.size': P.map(a => a.map((_, j) => j === a.length - 1 ? 6 : 2.5))}, [1, 2, 3, 4]);
 }
 
 function renderParams() {
@@ -626,6 +632,10 @@ function bind() {
   $('fwd').addEventListener('click', () => stepBy(1));
   $('restart').addEventListener('click', () => { S.frame = 0; S.playing = true; $('play').textContent = 'Pause'; drawFrame(); loop(); });
   $('frame').addEventListener('input', e => { S.playing = false; cancelAnimationFrame(raf); $('play').textContent = 'Play'; S.frame = +e.target.value; drawFrame(); });
+  $('surf').addEventListener('pointerdown', () => { grab = true; }, true);
+  const release = () => { if (grab) { grab = false; if (ready) frame3(pathsAt(S.frame)); } };
+  addEventListener('pointerup', release, true);
+  addEventListener('pointercancel', release, true);
   const redraw = () => { if (ready) { drawAll(); drawFrame(); } };
   new MutationObserver(redraw).observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
