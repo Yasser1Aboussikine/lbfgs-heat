@@ -99,38 +99,25 @@
 ]
 
 // 4
-#slide[The neural network][
-  #grid(columns: (1.55fr, 1fr), gutter: 0.8cm, align: horizon,
-    img("e00_network.png"),
+#slide[The neural network: 337 weights][
+  #grid(columns: (1.2fr, 1fr), gutter: 0.8cm, align: horizon,
     [
-      - *In:* position $x$ and time $t$
-      - *Out:* temperature $hat(T)$
-      - Two hidden layers of 16 neurons
-
-      #eq(size: 19pt)[$ h_1 &= tanh(W_1 [x, t]^top + b_1) \ h_2 &= tanh(W_2 h_1 + b_2) \ hat(T) &= W_3 h_2 + b_3 $]
-
-      All weights and biases are stacked into one vector:
-      #eq(size: 21pt)[$ theta in RR^337 $]
+      #img("e00_network.png")
+      All weights and biases are stacked into one vector, #box[$theta in RR^337$.]
+    ],
+    [
+      *Inside one neuron*
+      #fig("neuron", height: 4.6cm)
+      #eq(size: 20pt)[$ z = w_1 x + w_2 t + b, quad h = tanh(z) $]
+      - *Weights* $w$: how much each input matters
+      - *Bias* $b$: shifts the curve
+      - *tanh*: bends the line, to fit curves
     ],
   )
-  #note[*Training data:* 1 000 random points $(x, t)$ with their exact temperature.]
+  #note[*Why tanh?* It is smooth, and BFGS and L-BFGS need smooth curvature. ReLU has a corner.]
 ]
 
 // 5
-#slide[What one neuron does][
-  #fig("neuron", height: 7.4cm)
-  #grid(columns: (1fr, 1fr), gutter: 1cm, align: horizon,
-    eq[$ z = w_1 x + w_2 t + b, quad h = tanh(z) $],
-    [
-      - *Weights* $w$: how much each input matters
-      - *Bias* $b$: shifts the curve left or right
-      - *tanh*: bends the line, so the network can fit curves
-    ],
-  )
-  #note[*Why tanh?* It is smooth everywhere. Newton, BFGS and L-BFGS all use curvature, which needs a smooth function. ReLU has a corner.]
-]
-
-// 6
 #slide[Training: make the error as small as possible][
   #fig("training", height: 7.8cm)
   #grid(columns: (1.1fr, 1fr), gutter: 1cm, align: horizon,
@@ -141,9 +128,10 @@
       - *Training = finding the lowest point.*
     ],
   )
+  #note[*Training data:* 1 000 random points $(x, t)$ with their exact temperature.]
 ]
 
-// 7
+// 6
 #slide[Backpropagation: which way is downhill?][
   We need the slope of the loss for every weight: the *gradient* $g = nabla cal(L)(theta)$.
   #fig("backprop", height: 7.9cm)
@@ -156,7 +144,7 @@
   )
 ]
 
-// 8
+// 7
 #slide[Gradient descent: step against the slope][
   #grid(columns: (1.15fr, 1fr), gutter: 0.9cm,
     [
@@ -178,7 +166,7 @@
   #note[The first step is great. After that, progress almost stops. Why?]
 ]
 
-// 9
+// 8
 #slide[Where gradient descent fails: narrow valleys][
   #fig("gd_fails", height: 7.9cm)
   #grid(columns: (1fr, 1fr), gutter: 1cm,
@@ -195,7 +183,7 @@
   #note[*Idea:* if we knew the curvature, we could take the right step in each direction. That is Newton's method.]
 ]
 
-// 10
+// 9
 #slide[Curvature: the Hessian and its eigenvalues][
   #fig("curvature", height: 7.5cm)
   #grid(columns: (1fr, 1.1fr), gutter: 1cm,
@@ -214,7 +202,7 @@
   )
 ]
 
-// 11
+// 10
 #slide[Newton's method: jump to the bottom of a parabola][
   #grid(columns: (1.2fr, 1fr), gutter: 0.9cm,
     [
@@ -233,7 +221,7 @@
   )
 ]
 
-// 12
+// 11
 #slide[Newton on our example: one step][
   #grid(columns: (1.15fr, 1fr), gutter: 0.9cm, align: horizon,
     [
@@ -250,7 +238,7 @@
   )
 ]
 
-// 13
+// 12
 #slide[The limits of Newton's method][
   #grid(columns: (1.1fr, 1fr), gutter: 0.9cm, align: horizon,
     [
@@ -266,7 +254,7 @@
   #note[*Can we get the benefit of $A^(-1)$ without ever computing $A$?* Yes: quasi-Newton methods.]
 ]
 
-// 14
+// 13
 #slide[Quasi-Newton idea: learn curvature from the steps][
   #grid(columns: (1.15fr, 1fr), gutter: 0.9cm, align: horizon,
     [
@@ -282,7 +270,7 @@
   #note[This is the *secant method* for root finding, extended to many variables. It needs *no second derivatives*.]
 ]
 
-// 15
+// 14
 #slide[BFGS: how the matrix H is updated][
   #eq(size: 27pt)[$ H_(k+1) = underbrace(V_k H_k V_k^top, #text(size: 15pt, fill: c-bfgs)[keep the old knowledge,\ erase what it said about this direction]) + underbrace(rho_k s_k s_k^top, #text(size: 15pt, fill: c-newton)[insert the\ new measurement]) quad quad
   cases(rho_k = 1\/(y_k^top s_k), V_k = I - rho_k s_k y_k^top) $]
@@ -309,7 +297,7 @@
   #note[With $H_0 = I$, the first step is plain gradient descent. Each new pair turns $H$ into a better copy of $A^(-1)$.]
 ]
 
-// 16
+// 15
 #slide[BFGS on our example: H learns the inverse Hessian][
   #fig("bfgs_example", height: 7.4cm)
   #table(columns: (auto, 1fr, 1fr), inset: (x: 8pt, y: 6pt),
@@ -322,7 +310,7 @@
   #note[After 2 pairs in 2 dimensions, $H_2 = A^(-1)$ *exactly*, and we never computed $A$. GD needed 204 steps.]
 ]
 
-// 17
+// 16
 #slide[Line search: how far to go, and why we never go uphill][
   #grid(columns: (1fr, 1.15fr), gutter: 0.9cm, align: horizon,
     fig("wolfe", height: 9.6cm),
@@ -342,7 +330,7 @@
   )
 ]
 
-// 18
+// 17
 #slide[The limits of BFGS: the matrix H][
   #grid(columns: (1fr, 1.1fr), gutter: 0.9cm, align: horizon,
     fig("memory_cost", height: 10.4cm),
@@ -357,7 +345,7 @@
   #note[*Our network is small* (337 weights, 0.9 MB), so BFGS would still fit. L-BFGS also works at larger sizes.]
 ]
 
-// 19
+// 18
 #let pair(body, kept) = box(width: 3.9cm, height: 1.3cm, radius: 4pt, stroke: 1pt + (if kept { accent } else { gray }), fill: if kept { rgb("#d5e5f3") } else { rgb("#f2f2f2") },
   align(center + horizon, { show math.equation: set text(size: 15pt, fill: if kept { black } else { gray }); body }))
 #slide[L-BFGS: keep the last m pairs, not the matrix][
@@ -366,7 +354,7 @@
     ..(([$s_1, y_1$], false), ([$s_2, y_2$], false), ([$dots$], false), ([$s_(k-m), y_(k-m)$], true), ([$dots$], true), ([$s_(k-2), y_(k-2)$], true), ([$s_(k-1), y_(k-1)$], true)).map(((t, kept)) => pair(t, kept))))
   #grid(columns: (3fr, 4fr), align: center, text(fill: gray)[forgotten], text(fill: accent, weight: "bold")[memory: the $m$ newest pairs])
   #v(0.2em)
-  *$H$ is only a recipe.* Unroll the BFGS formula over the stored pairs (here $m = 2$):
+  *Same formula as BFGS.* Unroll the BFGS formula over the stored pairs (here $m = 2$):
   #eq(size: 19pt)[$ H = V_2 V_1 (gamma I) V_1^top V_2^top + rho_1 V_2 s_1 s_1^top V_2^top + rho_2 s_2 s_2^top, quad quad gamma = (s^top y)/(y^top y) " (newest pair)" $]
   #grid(columns: (1.1fr, 1fr), gutter: 1cm, align: horizon,
     [
@@ -381,6 +369,25 @@
       [1 million weights], [8 TB], [*160 MB*],
     ),
   )
+]
+
+// 19
+#slide[Why L-BFGS never needs the matrix H][
+  We only need the *vector* $H g$. And $H$ is made of pieces like $s s^top$. Take $s = (1, -1)$ and $g = (-3, -5)$:
+  #grid(columns: (1fr, 1.6cm, 1fr), align: horizon,
+    box-step(color: c-bad)[Build the matrix first][
+      #eq(size: 20pt)[$ (s s^top) g = mat(1, -1; -1, 1) vec(-3, -5) = vec(2, -2) $]
+      One million weights: $10^12$ numbers.
+    ],
+    align(center, text(size: 30pt, weight: "bold", fill: accent)[=]),
+    box-step(color: c-newton)[Multiply the vectors first][
+      #eq(size: 20pt)[$ s underbrace((s^top g), "one number") = vec(1, -1) dot 2 = vec(2, -2) $]
+      One million weights: one dot product.
+    ],
+  )
+  *The other piece, $V^top = I - rho thin y s^top$, works the same way:*
+  #eq(size: 23pt)[$ V^top g = g - rho thin y thin (s^top g) = g - a thin y, quad quad a = rho thin s^top g $]
+  #note[*This is one line of the algorithm on the next slide.* Each line applies one matrix to a vector, without building it. So $H$ is never stored or recalculated: only the pairs $(s, y)$ are kept.]
 ]
 
 // 20
@@ -419,32 +426,25 @@
 ]
 
 // 21
-#slide[L-BFGS by hand, with a single stored pair][
-  Take the gradient descent step from before, $(1,1) -> (1.3, 1.5)$, and store it as one pair ($m = 1$).
-  #grid(columns: (1.65fr, 1fr), gutter: 0.8cm, align: horizon,
+#slide[L-BFGS by hand, with two stored pairs][
+  At $w = (1, 1)$ with $g = (-3, -5)$. Two pairs with round numbers, from the same loss ($y = A s$):
+  #grid(columns: (1.95fr, 1fr), gutter: 0.6cm, align: horizon,
     [
-      #table(columns: (auto, 1fr), inset: (x: 8pt, y: 10.5pt), stroke: (x, y) => (bottom: 0.4pt + gray),
-        [Pair], [$s = (0.3, 0.5)$, #h(0.5em) $y = (2.1, 3.4)$],
-        [Gradient now], [$g = (-0.9, -1.6)$],
-        [$rho = 1\/(y^top s)$], [$1 \/ 2.33 = 0.429$],
-        col(c-gd)[Loop 1], [$a = rho thin s^top g = -0.459$, #h(0.5em) $q = g - a y = (0.064, -0.039)$],
-        col(c-bfgs)[Scale], [$gamma = 2.33 \/ 15.97 = 0.146$, #h(0.5em) $r = gamma q = (0.009, -0.006)$],
-        col(c-newton)[Loop 2], [$b = rho thin y^top r approx 0.000$, #h(0.5em) $r + (a - b) s = (-0.128, -0.235)$],
-        [*Step*], [$p = -r = (0.128, 0.235)$],
-        [*New weights*], [$(1.428, 1.735)$],
+      #table(columns: (auto, auto, 1fr, auto), inset: (x: 7pt, y: 9pt), stroke: (x, y) => (bottom: 0.4pt + gray),
+        [], [*Pair*], [*Coefficient*], [*Vector*],
+        [Memory], [1 (older)], [$rho_1 = 1\/2$], [$s_1 = (1, 0)$, #h(0.3em) $y_1 = (2, 3)$],
+        [], [2 (newer)], [$rho_2 = 1$], [$s_2 = (1, -1)$, #h(0.3em) $y_2 = (-1, -2)$],
+        col(c-gd)[*Loop 1*], [2], [$a_2 = rho_2 s_2^top q = 2$], [$q = g - 2 y_2 = (-1, -1)$],
+        [], [1], [$a_1 = rho_1 s_1^top q = -0.5$], [$q = q + 0.5 y_1 = (0, 0.5)$],
+        col(c-bfgs)[*Scale*], [2], [$gamma = 1\/5 = 0.2$], [$r = gamma q = (0, 0.1)$],
+        col(c-newton)[*Loop 2*], [1], [$b_1 = rho_1 y_1^top r = 0.15$], [$r = r - 0.65 s_1 = (-0.65, 0.1)$],
+        [], [2], [$b_2 = rho_2 y_2^top r = 0.45$], [$r = r + 1.55 s_2 = (0.9, -1.45)$],
+        [*Step*], [], [$p = -r$], [$bold(p = (-0.9, 1.45))$],
       )
     ],
-    [
-      #table(columns: (1fr, auto),
-        table.header[*Loss after step 2*][],
-        [Before the step], [0.265],
-        col(c-gd)[Gradient descent, $alpha = 0.1$], [0.043],
-        col(c-lbfgs)[*L-BFGS, 1 pair*], [*0.018*],
-      )
-      #v(0.4em)
-      #note[One pair was enough to learn the steep direction: $gamma = 0.146 approx 1\/lambda_max$.]
-    ],
+    fig("two_loop_example", height: 11cm),
   )
+  #note[The loss drops from 2.5 to *0.101*. The matrix built from these pairs gives the same $r$, but we never built it.]
 ]
 
 // 22

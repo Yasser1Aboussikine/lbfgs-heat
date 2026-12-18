@@ -379,6 +379,42 @@ def wolfe():
     save(fig, "wolfe")
 
 
+def two_loop_example():
+    """The two loops on two round-number pairs, drawn as arrows: q shrinks, then r is built up."""
+    g = grad(START)
+    moves = [np.array([1.0, 0.0]), np.array([1.0, -1.0])]  # oldest first
+    pairs = [(s, A @ s, 1 / (s @ A @ s)) for s in moves]
+    q, qs, coefficients = g, [g], []
+    for s, y, rho in reversed(pairs):
+        a = rho * (s @ q)
+        q = q - a * y
+        coefficients.append(a)
+        qs.append(q)
+    s, y, _ = pairs[-1]
+    r = (s @ y) / (y @ y) * q
+    rs = [r]
+    for (s, y, rho), a in zip(pairs, reversed(coefficients)):
+        r = r + (a - rho * (y @ r)) * s
+        rs.append(r)
+    print("two loops: q", [v.round(3).tolist() for v in qs], "r", [v.round(3).tolist() for v in rs],
+          "loss after p = -r:", round(loss(START - r), 4))
+
+    fig, axes = plt.subplots(2, 1, figsize=(5, 7.6))
+    panels = ((axes[0], qs, ORANGE, "loop 1: q shrinks", ["q = g", "after pair 2", "after pair 1"],
+               [(-2.7, -5.2), (-0.8, -1.3), (0.3, 0.6)], (-3.8, 3.2), (-5.8, 1.3)),
+              (axes[1], rs, GREEN, "loop 2: r becomes the step", ["r = γq", "after pair 1", "after pair 2\nr = H g"],
+               [(0.08, 0.2), (-1.35, 0.27), (-0.55, -1.2)], (-1.4, 1.5), (-1.65, 0.5)))
+    for ax, vectors, colour, title, names, places, xlim, ylim in panels:
+        ax.axhline(0, color="lightgray", lw=1, zorder=0)
+        ax.axvline(0, color="lightgray", lw=1, zorder=0)
+        for vector, name, place, alpha in zip(vectors, names, places, (0.45, 0.7, 1.0)):
+            ax.annotate("", vector, (0, 0), arrowprops=dict(arrowstyle="-|>", color=colour, lw=3.5, alpha=alpha, mutation_scale=20, shrinkA=0, shrinkB=0))
+            ax.text(*place, name, color=colour, weight="bold", fontsize=14, va="center")
+        ax.set(xlim=xlim, ylim=ylim)
+        ax.set_title(title, weight="bold", fontsize=16)
+    save(fig, "two_loop_example")
+
+
 def memory_cost():
     n = np.geomspace(1e2, 1e8, 100)
     fig, ax = plt.subplots(figsize=(6.8, 4.8))
@@ -473,6 +509,6 @@ def answer():
 if __name__ == "__main__":
     setup_torch(threads=4)
     for figure in (rod, neuron, training, backprop, gd_first_step, gd_fails, curvature, newton_1d, newton_vs_gd, newton_saddle,
-                   secant, bfgs_example, wolfe, memory_cost, memory_study, comparison, failures, answer):
+                   secant, bfgs_example, wolfe, two_loop_example, memory_cost, memory_study, comparison, failures, answer):
         figure()
     print("figures written to", FIGURES)
