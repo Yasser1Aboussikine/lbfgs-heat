@@ -9,7 +9,7 @@ rehearse every slide**, not only your own half. The split below is a suggestion.
 ## Talk script
 
 25 slides in 10 minutes is only 24 s per slide on average. Spend about 40 s on the slides marked **key** and
-10 s on the ones marked *quick* (say one sentence and move on). If the talk runs long, skip slides 11 and 15.
+10 s on the ones marked *quick* (say one sentence and move on). If the talk runs long, skip slides 14 and 21.
 
 | # | Slide | Speaker | Key sentence to land | Pace |
 |---|---|---|---|---|
@@ -22,15 +22,15 @@ rehearse every slide**, not only your own half. The split below is a suggestion.
 | 7 | Gradient descent | Yasser | Step against the slope: (1, 1) → (1.3, 1.5), loss 2.5 → 0.265. |  |
 | 8 | Where GD fails | Yasser | Same method: 8 steps in a round valley, 204 in a narrow one. One α cannot suit both directions. | **key** |
 | 9 | Curvature | Yasser | Eigenvalues = curvature along the natural directions. Their ratio κ says how narrow the valley is. |  |
-| 10 | Newton | Yasser | Fit a parabola, jump to its bottom: p = −A⁻¹g. | **key** |
-| 11 | Newton by hand | Yasser | One step, loss exactly 0, because this loss is a parabola. | *quick* |
-| 12 | Limits of Newton | Hamza | n² derivatives, n³ solve, and it can stop at a saddle. |  |
-| 13 | Quasi-Newton idea | Hamza | Curvature ≈ change in slope ÷ distance. The secant method in many variables. | **key** |
-| 14 | BFGS update | Hamza | Erase what H said about this direction, insert the new measurement. H y = s holds exactly. | **key** |
-| 15 | BFGS by hand | Hamza | After 2 pairs, H₂ = A⁻¹ exactly, without ever computing A. |  |
-| 16 | Line search | Hamza | Wolfe step ⇒ sᵀy > 0 ⇒ H positive definite ⇒ always downhill. |  |
-| 17 | Limits of BFGS | Hamza | H has n² numbers: 8 TB for a million weights. |  |
-| 18 | L-BFGS idea | Hamza | H is only a recipe. Keep the last m pairs and throw the matrix away. | **key** |
+| 10 | Newton | Yasser | Fit a parabola, jump to its bottom: p = −A⁻¹g. On our example: one step, loss exactly 0. | **key** |
+| 11 | Limits of Newton | Hamza | n² derivatives, n³ solve, and it can stop at a saddle. |  |
+| 12 | Quasi-Newton idea | Hamza | Curvature ≈ change in slope ÷ distance. The secant method in many variables. | **key** |
+| 13 | BFGS update | Hamza | Erase what H said about this direction, insert the new measurement. H y = s holds exactly. | **key** |
+| 14 | BFGS by hand | Hamza | After 2 pairs, H₂ = A⁻¹ exactly, without ever computing A. |  |
+| 15 | Line search | Hamza | Wolfe step ⇒ sᵀy > 0 ⇒ H positive definite ⇒ always downhill. |  |
+| 16 | Limits of BFGS | Hamza | H has n² numbers: 8 TB for a million weights. Can we use H without storing it? |  |
+| 17 | Unrolling BFGS | Hamza | Put the formula for H₁ inside the one for H₂: H₁ disappears and only the pairs are left. | **key** |
+| 18 | L-BFGS: two changes | Hamza | Same formula, but only the last m pairs, and γI in place of H₀. | **key** |
 | 19 | Why H is never needed | Hamza | (s sᵀ) g = s (sᵀg): multiply the vectors first and the matrix never appears. | **key** |
 | 20 | Two-loop recursion | Hamza | Backward, scale, forward. Same result as the matrix, about 4mn operations. | **key** |
 | 21 | L-BFGS by hand | Hamza | Two pairs: backward 2 → 1, scale, forward 1 → 2. Loss 2.5 → 0.101, same step as the full matrix. |  |
@@ -46,7 +46,7 @@ Neuron ŷ = w₁x₁ + w₂x₂, samples (1,1) → 3 and (1,2) → 5, start w = 
 - Gradient: average of 2 · error · input. With errors −1 and −2: −1·(1,1) − 2·(1,2) = (−3, −5).
 - Hessian A = (1,1)(1,1)ᵀ + (1,2)(1,2)ᵀ = [[2, 3], [3, 5]], eigenvalues 0.146 and 6.854, κ = 47.
 - For a quadratic, y = A s exactly. For s = (0.3, 0.5): y = (2.1, 3.4).
-- Slide 15 uses the *best* step length η = −gᵀp / (pᵀAp), which is known for a quadratic. On the real network we
+- Slide 14 uses the *best* step length η = −gᵀp / (pᵀAp), which is known for a quadratic. On the real network we
   use the Wolfe line search, so H only approximates the inverse Hessian.
 - Slide 21 uses two pairs picked for round numbers, not pairs from a real run. They do satisfy y = A s. The matrix
   built from them is H = [[3.2, −2.1], [−2.1, 1.55]], and H g = (0.9, −1.45), the same r as the two loops.
@@ -65,6 +65,8 @@ Neuron ŷ = w₁x₁ + w₂x₂, samples (1,1) → 3 and (1,2) → 5, start w = 
   in practice.
 - *How fast do they converge?* BFGS can be superlinear under suitable conditions. L-BFGS is generally only linear,
   because it forgets old pairs.
+- *How do you get from BFGS to L-BFGS?* Write H₂ = V₂ H₁ V₂ᵀ + ρ₂s₂s₂ᵀ and replace H₁ by V₁ H₀ V₁ᵀ + ρ₁s₁s₁ᵀ. H₁
+  disappears, so H₂ depends only on H₀ and the pairs. Then make two changes: keep the last m pairs, and use γI for H₀.
 - *How can L-BFGS use H without calculating it?* We only need the vector H g. H is a sum of products of vectors, so
   we multiply in the other order: (s sᵀ) g = s (sᵀg) is one dot product and one scaling.
 - *Why not plain BFGS for 337 weights?* It would fit (0.9 MB). We studied L-BFGS because it also works for larger

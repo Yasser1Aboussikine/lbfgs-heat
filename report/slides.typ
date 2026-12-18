@@ -204,41 +204,25 @@
 
 // 10
 #slide[Newton's method: jump to the bottom of a parabola][
-  #grid(columns: (1.2fr, 1fr), gutter: 0.9cm,
+  #grid(columns: (1fr, 1fr), gutter: 0.9cm,
     [
-      *1. Approximate the loss near $theta$ by a parabola* (Taylor):
-      #eq(size: 20pt)[$ cal(L)(theta + p) approx cal(L)(theta) + underbrace(g^top p, "slope") + underbrace(1/2 p^top A p, "curvature") $]
-      *2. Find its lowest point:* set the derivative to zero.
-      #eq(size: 20pt)[$ g + A p = 0 $]
-      *3. Solve for the step:*
-      #eq(size: 24pt)[$ p = -A^(-1) g $]
-      Then move to $theta + p$ and repeat.
+      *The method:* replace the loss by a parabola (Taylor)
+      #fig("newton_1d", height: 5.4cm)
+      #eq(size: 18pt)[$ cal(L)(theta + p) approx cal(L)(theta) + underbrace(g^top p, "slope") + underbrace(1/2 p^top A p, "curvature") $]
+      #eq(size: 18pt)[$ "lowest point:" quad g + A p = 0 quad => quad p = -A^(-1) g $]
     ],
     [
-      #fig("newton_1d", height: 9.6cm)
-      #note[$A^(-1)$ divides each direction by its own curvature: *big steps where flat, small steps where steep.*]
+      *On our example:* start at $(1, 1)$, $g = (-3, -5)$
+      #fig("newton_2d", height: 5.4cm)
+      #eq(size: 18pt)[$ A = mat(2, 3; 3, 5), quad p = -underbrace(mat(5, -3; -3, 2), A^(-1)) vec(-3, -5) = vec(0, 1) $]
+      *Loss 0 in one step:* this loss _is_ a parabola.
     ],
   )
+  #v(-0.4em)
+  #note[$A^(-1)$ divides each direction by its own curvature: *big steps where flat, small steps where steep.*]
 ]
 
 // 11
-#slide[Newton on our example: one step][
-  #grid(columns: (1.15fr, 1fr), gutter: 0.9cm, align: horizon,
-    [
-      Hessian and its inverse:
-      #eq(size: 20pt)[$ A = mat(2, 3; 3, 5), quad A^(-1) = mat(5, -3; -3, 2) $]
-      Newton step from $w = (1,1)$, where $g = (-3, -5)$:
-      #eq(size: 20pt)[$ p = -mat(5, -3; -3, 2) vec(-3, -5) = vec(0, 1) $]
-      New weights: $(1,1) + (0,1) = (1, 2)$. The loss is *exactly 0*.
-
-      - One step, because this loss *is* a parabola.
-      - On a real network it takes several steps, but very few near the solution.
-    ],
-    fig("newton_2d", height: 11.6cm),
-  )
-]
-
-// 12
 #slide[The limits of Newton's method][
   #grid(columns: (1.1fr, 1fr), gutter: 0.9cm, align: horizon,
     [
@@ -254,7 +238,7 @@
   #note[*Can we get the benefit of $A^(-1)$ without ever computing $A$?* Yes: quasi-Newton methods.]
 ]
 
-// 13
+// 12
 #slide[Quasi-Newton idea: learn curvature from the steps][
   #grid(columns: (1.15fr, 1fr), gutter: 0.9cm, align: horizon,
     [
@@ -270,7 +254,7 @@
   #note[This is the *secant method* for root finding, extended to many variables. It needs *no second derivatives*.]
 ]
 
-// 14
+// 13
 #slide[BFGS: how the matrix H is updated][
   #eq(size: 27pt)[$ H_(k+1) = underbrace(V_k H_k V_k^top, #text(size: 15pt, fill: c-bfgs)[keep the old knowledge,\ erase what it said about this direction]) + underbrace(rho_k s_k s_k^top, #text(size: 15pt, fill: c-newton)[insert the\ new measurement]) quad quad
   cases(rho_k = 1\/(y_k^top s_k), V_k = I - rho_k s_k y_k^top) $]
@@ -297,7 +281,7 @@
   #note[With $H_0 = I$, the first step is plain gradient descent. Each new pair turns $H$ into a better copy of $A^(-1)$.]
 ]
 
-// 15
+// 14
 #slide[BFGS on our example: H learns the inverse Hessian][
   #fig("bfgs_example", height: 7.4cm)
   #table(columns: (auto, 1fr, 1fr), inset: (x: 8pt, y: 6pt),
@@ -310,7 +294,7 @@
   #note[After 2 pairs in 2 dimensions, $H_2 = A^(-1)$ *exactly*, and we never computed $A$. GD needed 204 steps.]
 ]
 
-// 16
+// 15
 #slide[Line search: how far to go, and why we never go uphill][
   #grid(columns: (1fr, 1.15fr), gutter: 0.9cm, align: horizon,
     fig("wolfe", height: 9.6cm),
@@ -330,7 +314,7 @@
   )
 ]
 
-// 17
+// 16
 #slide[The limits of BFGS: the matrix H][
   #grid(columns: (1fr, 1.1fr), gutter: 0.9cm, align: horizon,
     fig("memory_cost", height: 10.4cm),
@@ -342,27 +326,50 @@
       #box-step(color: c-bad)[3. Old information stays][$H$ mixes *every* past pair. Pairs from far away describe a curvature that no longer applies.]
     ],
   )
-  #note[*Our network is small* (337 weights, 0.9 MB), so BFGS would still fit. L-BFGS also works at larger sizes.]
+  #note[With our 337 weights, BFGS would still fit (0.9 MB). *In general: can we use $H$ without storing it?*]
+]
+
+// 17
+#slide[From BFGS to L-BFGS: unroll the formula][
+  #let old(body) = text(fill: c-bfgs, body)
+  BFGS overwrites $H$ after every step. Instead, let us *write out* its first two updates:
+  #grid(columns: (1fr, 1fr), gutter: 0.8cm,
+    box-step(color: c-bfgs)[Update with pair 1][#eq(size: 20pt)[$ old(H_1) = old(V_1 H_0 V_1^top + rho_1 s_1 s_1^top) $]],
+    box-step[Update with pair 2][#eq(size: 20pt)[$ H_2 = V_2 thin old(H_1) thin V_2^top + rho_2 s_2 s_2^top $]],
+  )
+  #grid(columns: (4.6cm, 1fr), gutter: 0.5cm, align: horizon,
+    [*Replace $old(H_1)$* by its formula],
+    eq(size: 20pt)[$ H_2 = V_2 thin old((V_1 H_0 V_1^top + rho_1 s_1 s_1^top)) thin V_2^top + rho_2 s_2 s_2^top $],
+    [*Multiply out* the bracket],
+    eq(size: 22pt)[$ H_2 = underbrace(V_2 V_1 thin H_0 thin V_1^top V_2^top, #text(size: 15pt)[starting guess,\ corrected by both pairs]) + underbrace(rho_1 V_2 thin s_1 s_1^top V_2^top, #text(size: 15pt)[what pair 1 taught us,\ corrected by pair 2]) + underbrace(rho_2 s_2 s_2^top, #text(size: 15pt)[what pair 2\ taught us]) $],
+  )
+  #note[*$old(H_1)$ is gone.* $H_2$ now needs only $H_0$ and the pairs, because $rho$ and $V$ are computed from $s$ and $y$. So we can *store the pairs instead of the matrix*.]
 ]
 
 // 18
 #let pair(body, kept) = box(width: 3.9cm, height: 1.3cm, radius: 4pt, stroke: 1pt + (if kept { accent } else { gray }), fill: if kept { rgb("#d5e5f3") } else { rgb("#f2f2f2") },
   align(center + horizon, { show math.equation: set text(size: 15pt, fill: if kept { black } else { gray }); body }))
-#slide[L-BFGS: keep the last m pairs, not the matrix][
-  #v(0.2em)
-  #align(center, stack(dir: ltr, spacing: 0.25cm,
-    ..(([$s_1, y_1$], false), ([$s_2, y_2$], false), ([$dots$], false), ([$s_(k-m), y_(k-m)$], true), ([$dots$], true), ([$s_(k-2), y_(k-2)$], true), ([$s_(k-1), y_(k-1)$], true)).map(((t, kept)) => pair(t, kept))))
-  #grid(columns: (3fr, 4fr), align: center, text(fill: gray)[forgotten], text(fill: accent, weight: "bold")[memory: the $m$ newest pairs])
-  #v(0.2em)
-  *Same formula as BFGS.* Unroll the BFGS formula over the stored pairs (here $m = 2$):
-  #eq(size: 19pt)[$ H = V_2 V_1 (gamma I) V_1^top V_2^top + rho_1 V_2 s_1 s_1^top V_2^top + rho_2 s_2 s_2^top, quad quad gamma = (s^top y)/(y^top y) " (newest pair)" $]
-  #grid(columns: (1.1fr, 1fr), gutter: 1cm, align: horizon,
+#slide[L-BFGS: the unrolled formula with two changes][
+  #box-step[Change 1: keep only the last $m$ pairs][
+    #align(center, stack(dir: ltr, spacing: 0.2cm,
+      ..(([$s_1, y_1$], false), ([$s_2, y_2$], false), ([$dots$], false), ([$s_(k-m), y_(k-m)$], true), ([$dots$], true), ([$s_(k-2), y_(k-2)$], true), ([$s_(k-1), y_(k-1)$], true)).map(((t, kept)) => pair(t, kept))))
+    #v(-0.4em)
+    #grid(columns: (3fr, 4fr), align: center, text(fill: gray)[forgotten], text(fill: accent, weight: "bold")[memory: the $m$ newest pairs])
+    #v(-0.2em)
+    Otherwise the list would grow at every iteration.
+  ]
+  #box-step(color: c-newton)[Change 2: replace $H_0$ by $gamma I$][
+    #grid(columns: (1fr, 1.5fr), gutter: 0.8cm, align: horizon,
+      eq(size: 19pt)[$ gamma = (s^top y)/(y^top y) " (newest pair)" $],
+      [One number that stands in for the forgotten pairs. It gives the step the right *scale*, and is refreshed every iteration.],
+    )
+  ]
+  #grid(columns: (1.45fr, 1fr), gutter: 0.8cm, align: horizon,
     [
-      - Everything needed is in the pairs $(s, y)$.
-      - We never need $H$ itself, only the product $H g$.
-      - $gamma I$ replaces the forgotten past: a first guess with the right *scale*.
+      With $m = 2$:
+      #eq(size: 18pt)[$ H = V_2 V_1 (gamma I) V_1^top V_2^top + rho_1 V_2 s_1 s_1^top V_2^top + rho_2 s_2 s_2^top $]
     ],
-    table(columns: (auto, auto, auto),
+    table(columns: (1fr, auto, auto),
       table.header[][*BFGS*][*L-BFGS*],
       [Stores], [$n^2$], [$2 m n$],
       [Our network], [113 569], [*6 740*],
