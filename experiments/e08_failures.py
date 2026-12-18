@@ -30,17 +30,22 @@ from lbfgs_heat.model import MiniBatchObjective
 
 SEEDS = range(5)
 BUDGET = 20_000
+# 64 random points out of 1000 for each evaluation.
 BATCH = 64
 
 
 def minibatch_run(method: str, seed: int) -> dict:
+    """Train on random batches, then judge the result with the FULL loss and the test error."""
     p = heat_problem(seed)
     obj = MiniBatchObjective(p.obj.model, p.train.inputs, p.train.targets, BATCH, seed=seed)
+    # L-BFGS subtracts two gradients to get y. Here they come from two different batches, so y contains
+    # sampling noise, and the line search compares losses that are not about the same points.
     if method == "minibatch L-BFGS":
         result = lbfgs(obj, p.theta0, LBFGSConfig(max_evals=BUDGET))
     else:
         result = gradient_descent(obj, p.theta0, GDConfig(step=gd_best_step(), max_evals=BUDGET))
     return {"method": method, "seed": seed, "status": result.status, "n_evals": result.n_evals,
+            # one evaluation on 64 points costs 64/1000 of a full one
             "full_batch_equivalents": result.n_evals * BATCH / len(p.train),
             "full_loss": p.obj(result.x)[0], **errors(p.obj, result.x, p.test, p.scaler),
             "history": result.frame()[["n_evals", "loss"]].to_dict("records") if seed == 0 else None}
@@ -52,6 +57,8 @@ def double_well(z: torch.Tensor) -> tuple[float, torch.Tensor]:
 
 
 def double_well_section() -> None:
+    """Show on a non-convex function what happens to L-BFGS when its two protections are removed."""
+    # The same algorithm with: both protections, only the restarts, no protection at all.
     variants = {
         "safeguard on": {"curvature_guard": True, "restarts": True},
         "safeguard off, restarts on": {"curvature_guard": False, "restarts": True},
@@ -60,13 +67,17 @@ def double_well_section() -> None:
     rows, histories = [], []
     for name, cfg in variants.items():
         for seed in SEEDS:
+            # Small values: the start is in the region where the function curves downwards.
             z0 = 0.3 * torch.randn(337, generator=torch.Generator().manual_seed(seed))
+            # Armijo, because the Wolfe conditions would already guarantee sᵀy > 0 and hide the problem.
             result = lbfgs(double_well, z0, LBFGSConfig(line_search="armijo", max_evals=5_000, **cfg))
             steps = result.frame().iloc[1:]
+            # Keep one full curve per variant for the figure.
             if seed == 0:
                 histories.append(result.frame()[["n_evals", "loss"]].assign(variant=name))
             rows.append({"variant": name, "seed": seed, "status": result.status, "n_evals": result.n_evals,
                          "f_final": result.f, "f_star": -337 / 4, "grad_norm": result.grad_norm,
+                         # number of harmful pairs that entered the memory
                          "nonpositive_sy_stored": int(((steps["sy"] <= 0) & steps["stored"]).sum()) if len(steps) else 0,
                          "restarts": int(steps["restarted"].sum()) if len(steps) else 0})
     table = pd.DataFrame(rows)
@@ -80,11 +91,13 @@ def double_well_section() -> None:
 
 
 def main():
+    """Run the four failure cases one after the other, save the tables, then draw the figure."""
     setup_torch()
     double_well_section()
     alpha = gd_best_step()
 
     # 1 + 2: line search and safeguard switched off.
+    # Only the settings listed here differ from the normal L-BFGS.
     variants = {
         "Wolfe (default)": {},
         "fixed η=1, no line search": {"line_search": "none", "initial_step": 1.0},
@@ -95,6 +108,7 @@ def main():
     jobs = [{"method": "lbfgs", "seed": s, "config": cfg | {"max_evals": BUDGET}, "keep_history": s == 0}
             for cfg in variants.values() for s in SEEDS]
     safeguards = run_parallel(train_and_measure, jobs)
+    # run_parallel keeps the order of the jobs, so the names can be attached afterwards.
     safeguards["variant"] = [name for name in variants for _ in SEEDS]
     seed0_histories(safeguards, "variant").to_csv(RESULTS / "e08_safeguards_history.csv", index=False)
     summary = iqr_summary(safeguards, "variant", ["loss", "rmse_c", "n_evals", "nonpositive_sy", "skipped_updates", "restarts"])
@@ -109,10 +123,13 @@ def main():
     ])
     spectra.to_csv(RESULTS / "e08_unscaled_spectrum.csv", index=False)
     print(spectra.to_string(index=False))
+    # L-BFGS with and without scaling, with exactly the same settings.
     unscaled_jobs = [{"method": "lbfgs", "seed": s, "config": {"max_evals": BUDGET}, "problem": {"scale_inputs": scale}}
                      for scale in (True, False) for s in SEEDS]
+    # GD without scaling, with four different steps: the best one is the fair comparison.
     unscaled_jobs += [{"method": "gd", "seed": s, "config": {"step": step, "max_evals": BUDGET}, "problem": {"scale_inputs": False}, "log_every": 10}
                       for step in (1e-5, 1e-4, 1e-3, 1e-2) for s in SEEDS]
+    # GD with scaling and its usual step, as a reference.
     unscaled_jobs += [{"method": "gd", "seed": s, "config": {"step": alpha, "max_evals": BUDGET}, "log_every": 10} for s in SEEDS]
     unscaled = run_parallel(train_and_measure, unscaled_jobs)
     unscaled["step"] = unscaled["step"].fillna(0.0)  # L-BFGS rows have no fixed step
@@ -135,6 +152,7 @@ def main():
 
 def seed0_histories(table: pd.DataFrame, label: str) -> pd.DataFrame:
     """Per-iteration n_evals and loss of every seed-0 run, stacked, with a column naming the run."""
+    # assign adds a column with the name of the run, so that all the curves fit in one CSV file.
     rows = table[table["seed"] == 0]
     return pd.concat(pd.DataFrame(r["history"])[["n_evals", "loss"]].assign(**{label: r[label]}) for _, r in rows.iterrows())
 
@@ -152,6 +170,7 @@ def plot() -> None:
     axes[0].set(xlabel="gradient evaluations", ylabel="training loss (seed 0, clipped at 1e3)", title="Heat network")
     axes[0].legend(fontsize=7)
 
+    # Lowest possible value: 337 coordinates, each with a minimum of -1/4.
     f_star = -337 / 4
     styles = {"safeguard on": "o-", "safeguard off, restarts on": "s--", "safeguard off, restarts off": "x-"}
     for name, history in well.groupby("variant", sort=False):
@@ -164,6 +183,7 @@ def plot() -> None:
     axes[1].legend(fontsize=7)
 
     for name, history in minibatch.groupby("method", sort=False):
+        # An epoch is one pass over the 1000 points.
         epochs = history["n_evals"] * BATCH / 1000
         axes[2].loglog(epochs, history["loss"], label=name, alpha=0.8)
         if "L-BFGS" in name:

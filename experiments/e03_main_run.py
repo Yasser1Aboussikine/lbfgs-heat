@@ -5,6 +5,8 @@ Run:  uv run python experiments/e03_main_run.py
 
 import json
 
+# The main demonstration: same data, same starting weights, same budget, two methods.
+# E09 repeats the comparison over 10 seeds, because one run alone proves little.
 import matplotlib.pyplot as plt
 import pandas as pd
 
@@ -29,20 +31,25 @@ def gd_step() -> float:
 
 
 def main():
+    """Train with both methods, write the summary table and draw the two curves."""
     setup_torch()
+    # Both runs use the same obj and the same theta0, so only the method differs.
     train, val, test, scaler = make_splits(seed=SEED)
     obj = MSEObjective(make_mlp(seed=SEED), train.inputs, train.targets)
     theta0 = obj.initial_point()
 
     def log_test_error(k, theta):
+        """Test error every 25 iterations only, because computing it at each step would slow the run."""
         return {"test_rmse_c": errors(obj, theta, test, scaler)["rmse_c"]} if k % 25 == 0 else {}
 
+    # Dictionaries keep their order: L-BFGS is trained first, then GD with the step from E02.
     runs = {
         "L-BFGS": lbfgs(obj, theta0, LBFGSConfig(max_evals=BUDGET), callback=log_test_error),
         "GD": gradient_descent(obj, theta0, GDConfig(step=gd_step(), max_evals=BUDGET), callback=log_test_error),
     }
 
     summary = []
+    # Save the full curve of each run and one summary line.
     for name, result in runs.items():
         result.frame().to_csv(RESULTS / f"e03_history_{name}.csv", index=False)
         summary.append({
@@ -54,12 +61,14 @@ def main():
     table = pd.DataFrame(summary)
     table.to_csv(RESULTS / "e03_summary.csv", index=False)
     print(table.to_string(index=False))
+    # Reference value to compare with the cooling_time_s column printed above.
     print(f"exact cooling time to 30 C: {exact_cooling_time(30.0, scaler.rod):.1f} s")
 
     fig, (ax_loss, ax_err) = plt.subplots(1, 2, figsize=(10, 4))
     for name, result in runs.items():
         history = result.frame()
         ax_loss.semilogy(history["n_evals"], history["loss"], label=name)
+        # Keep the iterations at which the test error was measured.
         logged = history.dropna(subset=["test_rmse_c"])
         ax_err.semilogy(logged["n_evals"], logged["test_rmse_c"], label=name)
     ax_loss.set(xlabel="gradient evaluations", ylabel="training loss (scaled MSE)")

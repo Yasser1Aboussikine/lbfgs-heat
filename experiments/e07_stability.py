@@ -26,6 +26,7 @@ from common import (FIGURES, RESULTS, gd_best_step, heat_problem, iqr_summary, r
 from lbfgs_heat.lbfgs import LBFGSConfig, lbfgs
 from lbfgs_heat.metrics import errors
 
+# Each section below answers one question of the form "does the result change if ... changes?".
 SEEDS = range(20)
 NOISE = [0.0, 0.1, 0.5, 1.0, 2.0]  # °C
 NOISE_SEEDS = range(5)
@@ -39,9 +40,11 @@ def scipy_lbfgs(seed: int, noise_std: float) -> dict:
     p = heat_problem(seed, noise_std=noise_std)
 
     def fun(theta: np.ndarray):
+        """SciPy works with NumPy arrays and our loss with tensors: convert on the way in and on the way out."""
         f, g = p.obj(torch.from_numpy(theta))
         return f, g.numpy()
 
+    # maxcor = memory m, gtol = gradient tolerance (on the largest component), ftol = loss tolerance.
     res = scipy.optimize.minimize(fun, p.theta0.numpy(), jac=True, method="L-BFGS-B",
                                   options={"maxcor": 10, "gtol": 1e-6, "ftol": 1e-15, "maxfun": BUDGET, "maxiter": BUDGET})
     theta = torch.from_numpy(res.x)
@@ -50,7 +53,9 @@ def scipy_lbfgs(seed: int, noise_std: float) -> dict:
 
 
 def perturbed_start(delta: float) -> dict:
+    """Train seed 0 after moving the starting weights by a relative distance `delta`."""
     p = heat_problem(0)
+    # Random direction, always the same one (fixed seed), scaled to the length delta·‖θ0‖.
     noise = torch.randn(p.theta0.numel(), generator=torch.Generator().manual_seed(123))
     theta0 = p.theta0 + delta * p.theta0.norm() * noise / noise.norm()
     result = lbfgs(p.obj, theta0, LBFGSConfig(max_evals=BUDGET))
@@ -60,22 +65,27 @@ def perturbed_start(delta: float) -> dict:
 
 
 def seeds_section(alpha: float) -> None:
+    """A: 20 seeds for each method. Is the result always good, or only for lucky starting weights?"""
+    # GD takes many more iterations, so its test error is logged only every 10 iterations.
     jobs = [{"method": "gd", "seed": s, "config": {"step": alpha, "max_evals": BUDGET}, "log_every": 10} for s in SEEDS]
     jobs += [{"method": "lbfgs", "seed": s, "config": {"max_evals": BUDGET}} for s in SEEDS]
     seeds = run_parallel(train_and_measure, jobs)
     seeds.to_csv(RESULTS / "e07_seeds.csv", index=False)
     summary = iqr_summary(seeds, "method", ["rmse_c", "max_err_c", "loss", "n_evals", "seconds"])
+    # Number of seeds whose final error is above 1 °C.
     summary["poor_runs"] = summary["method"].map(seeds.groupby("method")["rmse_c"].agg(lambda r: int((r > POOR_RMSE).sum())))
     summary.to_csv(RESULTS / "e07_seeds_summary.csv", index=False)
     print(summary.to_string(index=False))
 
 
 def noise_section(alpha: float) -> None:
+    """B: noisy measurements. Is the error growth caused by our code or by the noise itself?"""
     jobs = [{"method": "lbfgs", "seed": s, "config": {"max_evals": BUDGET}, "problem": {"noise_std": sigma}}
             for sigma in NOISE for s in NOISE_SEEDS]
     jobs += [{"method": "gd", "seed": s, "config": {"step": alpha, "max_evals": BUDGET}, "problem": {"noise_std": sigma}, "log_every": 10}
              for sigma in NOISE for s in NOISE_SEEDS]
     noise = run_parallel(train_and_measure, jobs)
+    # Same seeds and same noise for SciPy, which uses the same method but not our code.
     noise = pd.concat([noise, run_parallel(scipy_lbfgs, [{"seed": s, "noise_std": sigma} for sigma in NOISE for s in NOISE_SEEDS])])
     noise.to_csv(RESULTS / "e07_noise.csv", index=False)
     summary = iqr_summary(noise, ["method", "noise_std"], ["rmse_c", "max_err_c", "loss"])
@@ -84,10 +94,16 @@ def noise_section(alpha: float) -> None:
 
 
 def perturbation_section(alpha: float) -> None:
+    """C: a tiny change of the starting weights. The final weights end up 10 to 20 % apart, but the
+    temperatures differ by less than 0.1 °C: several sets of weights describe the same physics.
+    """
     perturb = run_parallel(perturbed_start, [{"delta": d} for d in PERTURBATIONS])
+    # The run without any perturbation, to which the others are compared.
     reference = perturb[perturb["delta"] == 0].iloc[0]
+    # How far the final WEIGHTS moved (relative distance).
     perturb["theta_change"] = perturb["theta"].map(
         lambda t: float(np.linalg.norm(np.subtract(t, reference["theta"])) / np.linalg.norm(reference["theta"])))
+    # How far the final TEMPERATURES moved. 60 converts the scaled output into °C.
     perturb["prediction_change_c"] = perturb["prediction"].map(
         lambda pr: 60 * float(np.max(np.abs(np.subtract(pr, reference["prediction"])))))
     perturb = perturb.drop(columns=["theta", "prediction"])
@@ -96,6 +112,7 @@ def perturbation_section(alpha: float) -> None:
 
 
 def precision_section(alpha: float) -> None:
+    """D: float32 against float64, with a tolerance that cannot be reached, to see where each stops."""
     jobs = [{"method": "lbfgs", "seed": s, "config": {"grad_tol": 1e-12, "max_evals": 50_000}, "problem": {"dtype": dtype}}
             for dtype in (torch.float32, torch.float64) for s in range(10)]
     precision = run_parallel(train_and_measure, jobs)
@@ -107,11 +124,13 @@ def precision_section(alpha: float) -> None:
     print(summary.to_string(index=False))
 
 
+# Name typed on the command line -> function to run.
 SECTIONS = {"seeds": seeds_section, "noise": noise_section, "perturbation": perturbation_section, "precision": precision_section}
 
 
 def main(sections: list[str]) -> None:
     """Run the named sections (all by default). Each saves its CSV; the figure is drawn from the CSVs."""
+    # Every section receives α, even those that do not use it, so that they are all called the same way.
     alpha = gd_best_step()
     for name in sections or SECTIONS:
         SECTIONS[name](alpha)
@@ -119,9 +138,11 @@ def main(sections: list[str]) -> None:
 
 
 def plot(seeds: pd.DataFrame, noise: pd.DataFrame, precision: pd.DataFrame) -> None:
+    """Left: spread over the seeds. Middle: error against noise. Right: float32 against float64."""
     fig, axes = plt.subplots(1, 3, figsize=(15, 4))
 
     ax = axes[0]
+    # Box = middle half of the 20 seeds, line = median.
     ax.boxplot([seeds.loc[seeds["method"] == m, "rmse_c"] for m in ("gd", "lbfgs")], tick_labels=["GD", "L-BFGS"])
     ax.set_yscale("log")
     ax.set(ylabel=f"test RMSE (°C), {len(SEEDS)} seeds, {BUDGET} evaluations")
@@ -132,11 +153,14 @@ def plot(seeds: pd.DataFrame, noise: pd.DataFrame, precision: pd.DataFrame) -> N
         med = group.groupby("noise_std")["rmse_c"].median()
         ax.plot(med.index, med.values, "o-", label=labels.get(method, method))
     sigmas = np.array(NOISE)
+    # Rule of thumb for least squares: p = 337 free parameters fitted to N = 1000 noisy points keep about
+    # σ·√(p/N) of the noise. A curve below it means that the network filters the noise better than this rule.
     ax.plot(sigmas, sigmas * math.sqrt(337 / 1000), "k:", label="σ·√(p/N) (noise fitted by p parameters)")
     ax.set(xlabel="noise σ on training data (°C)", ylabel="test RMSE vs exact (°C), median")
     ax.legend(fontsize=8)
 
     ax = axes[2]
+    # One dot per seed. The legend says why the runs stopped.
     for dtype, group in precision.groupby("dtype"):
         label = dtype.replace("torch.", "")
         statuses = ", ".join(sorted(group["status"].unique()))

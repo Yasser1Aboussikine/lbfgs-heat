@@ -9,12 +9,15 @@ Run:  uv run python experiments/e05_eta0_sweep.py
 from common import RESULTS, iqr_summary, run_parallel, train_and_measure
 from plots import parameter_sweep_figure
 
+# Too short, natural, too long.
 ETA0 = [0.25, 1.0, 4.0]
 SEEDS = range(10)
 BUDGET = 20_000
 
 
 def main():
+    """Train for each η0 and each seed, then summarise with medians and draw the figure."""
+    # 3 values × 10 seeds = 30 trainings.
     jobs = [
         {"method": "lbfgs", "seed": seed, "config": {"initial_step": eta, "max_evals": BUDGET}, "keep_history": seed == 0}
         for eta in ETA0 for seed in SEEDS
@@ -22,6 +25,7 @@ def main():
     table = run_parallel(train_and_measure, jobs)
     table.drop(columns="history").to_csv(RESULTS / "e05_eta0.csv", index=False)
 
+    # ls_evals_per_iter shows directly how much work the line search wastes when η0 is badly chosen.
     columns = ["evals_to_loss_1e-05", "n_iter", "n_evals", "rmse_c", "ls_evals_per_iter", "restarts"]
     summary = iqr_summary(table, "initial_step", columns)
     summary.to_csv(RESULTS / "e05_eta0_summary.csv", index=False)

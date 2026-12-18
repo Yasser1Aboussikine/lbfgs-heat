@@ -190,7 +190,19 @@ footer{border-top:1px solid var(--rule);color:var(--mute);font-size:14px}
 <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
 <script>
 {
+// ----------------------------------------------------------------------------------------------
+// How this page works
+//   1. FNS holds the loss surfaces (formula, gradient, sliders, explanation text).
+//   2. RUN holds the four methods. Each one computes its COMPLETE path at once, and the animation
+//      only shows more and more points of a path that is already known.
+//   3. The draw functions send the surface, the contour map and the loss curves to Plotly.
+//   4. Every control calls changed(), which recomputes the paths and redraws the page.
+// There are only two unknowns here, so vectors are written [x, y] and 2×2 matrices [a, b, c, d]
+// (row by row). The formulas are the same as in the Python code of the project.
+// ----------------------------------------------------------------------------------------------
+// Shortcut to get an element of the page from its id.
 const $ = id => document.getElementById(id);
+// Stop when the length of the gradient is below this value, as in the report.
 const TOL = 1e-6;
 const METHODS = [
   {k: 'gd', name: 'Gradient descent'},
@@ -199,9 +211,12 @@ const METHODS = [
   {k: 'lbfgs', name: 'L-BFGS'},
 ];
 
+// Data for the "one tanh neuron" surface: 9 inputs, and the outputs of a neuron with w = 1.5, b = -0.5.
 const NX = Array.from({length: 9}, (_, i) => -2 + i * 0.5);
 const NY = NX.map(x => Math.tanh(1.5 * x - 0.5));
 
+// Each surface: xr, yr = plotted range, start = suggested start, zs = height scale, a = log10 of the
+// suggested GD step, params = its sliders, f = the loss, g = its gradient (written by hand).
 const FNS = {
   quad: {
     xr: [-5, 5], yr: [-5, 5], start: [-4, 2.5], zs: 'lin', a: -1.4, labels: ['x', 'y'],
@@ -209,6 +224,7 @@ const FNS = {
       {id: 'kappa', label: 'Condition number κ', min: 1, max: 100, step: 1, val: 20},
       {id: 'theta', label: 'Valley angle (degrees)', min: 0, max: 90, step: 1, val: 30},
     ],
+    // Rotate the axes by the valley angle: u runs along the valley and v across it.
     rot: p => { const t = p.theta * Math.PI / 180; return [Math.cos(t), Math.sin(t)]; },
     f(x, y, p) { const [c, s] = this.rot(p), u = c * x + s * y, v = -s * x + c * y; return 0.5 * (u * u + p.kappa * v * v); },
     g(x, y, p) { const [c, s] = this.rot(p), u = c * x + s * y, v = -s * x + c * y, gv = p.kappa * v; return [c * u - s * gv, s * u + c * gv]; },
@@ -248,12 +264,15 @@ const FNS = {
   },
 };
 
+// The state of the page: every setting chosen by the user, plus the current frame of the animation.
 const S = {
   fn: 'quad', fp: {}, x0: null, y0: null, alpha: -1.4, nmode: 'pure', mem: 5, ls: 'wolfe', maxit: 200,
   zs: 'lin', xa: 'it', show: {gd: true, newton: true, bfgs: true, lbfgs: true}, frame: 0, speed: 8, playing: true,
 };
+// Give each slider its default value.
 for (const [k, F] of Object.entries(FNS)) { S.fp[k] = {}; for (const q of F.params) S.fp[k][q.id] = q.val; }
 
+// Small helpers: length of a vector, dot product, and number formatting for the table.
 const nrm = g => Math.hypot(g[0], g[1]);
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
 const fmt = v => {
@@ -263,61 +282,83 @@ const fmt = v => {
   return (a < 1e-3 || a >= 1e4) ? v.toExponential(1).replace('e', '×10^').replace(/\^\+?(-?\d+)/, (_, e) => '<sup>' + e.replace('-', '−') + '</sup>') : String(+v.toPrecision(3));
 };
 
+// Hessian by central finite differences of the exact gradient: move a little in x, then in y, and see
+// how the gradient changes. The two off-diagonal values are averaged, so the matrix is symmetric.
 function hess(F, p, x, y) {
   const h = 1e-5 * (1 + Math.abs(x) + Math.abs(y));
   const a = F.g(x + h, y, p), b = F.g(x - h, y, p), c = F.g(x, y + h, p), d = F.g(x, y - h, p);
   const off = ((a[1] - b[1]) + (c[0] - d[0])) / (4 * h);
   return [(a[0] - b[0]) / (2 * h), off, off, (c[1] - d[1]) / (2 * h)];
 }
+// Eigenvalues of a symmetric 2×2 matrix, from the closed formula. The smaller one comes first.
 function eig2(H) {
   const m = (H[0] + H[3]) / 2, r = Math.sqrt(((H[0] - H[3]) / 2) ** 2 + H[1] * H[1]);
   return [m - r, m + r];
 }
 
+// Strong Wolfe line search along the direction (dx, dy). Same two phases as linesearch.py, but the
+// interval is simply cut in half at each step instead of using a cubic. n counts the evaluations.
 function wolfe(F, p, x, y, f0, g0, dx, dy) {
   const c1 = 1e-4, c2 = 0.9, d0 = g0[0] * dx + g0[1] * dy;
   let n = 0;
+  // d0 is the slope at the start. It must be negative, otherwise the direction does not go downhill.
   if (!(d0 < 0)) return {ok: false, n};
+  // Evaluate a trial step a: new point, loss, gradient, and slope dp along the direction.
   const at = a => { n++; const X = x + a * dx, Y = y + a * dy, f = F.f(X, Y, p), g = F.g(X, Y, p); return {a, x: X, y: Y, f, g, dp: g[0] * dx + g[1] * dy}; };
+  // Phase 2: a good step lies between lo and hi, so shrink the interval until it is found.
   const zoom = (lo, hi) => {
     for (let i = 0; i < 40; i++) {
       const t = at((lo.a + hi.a) / 2);
+      // Loss too high: the trial becomes the new far end.
       if (!isFinite(t.f) || t.f > f0 + c1 * t.a * d0 || t.f >= lo.f) hi = t;
       else {
+        // Flat enough: both Wolfe conditions hold, so the step is accepted.
         if (Math.abs(t.dp) <= -c2 * d0) return {...t, ok: true, n};
+        // The slope tells on which side of the trial the minimum is.
         if (t.dp * (hi.a - lo.a) >= 0) hi = lo;
         lo = t;
       }
     }
     return lo.a > 0 ? {...lo, ok: true, n} : {ok: false, n};
   };
+  // Phase 1: try a = 1 first (the natural step), and double it as long as it is too short.
   let prev = {a: 0, x, y, f: f0, g: g0, dp: d0}, a = 1;
   for (let i = 0; i < 40; i++) {
     const t = at(a);
+    // Gone too far: the good step is between the previous trial and this one.
     if (!isFinite(t.f) || t.f > f0 + c1 * a * d0 || (i > 0 && t.f >= prev.f)) return zoom(prev, t);
     if (Math.abs(t.dp) <= -c2 * d0) return {...t, ok: true, n};
+    // Already going uphill again: the minimum is behind us.
     if (t.dp >= 0) return zoom(t, prev);
     prev = t; a *= 2;
   }
   return {...prev, ok: prev.a > 0, n};
 }
 
+// The loop shared by the four methods. `step` is the only part that changes: it moves st to the next
+// point, or returns a reason to stop. Keeps every visited point for the animation.
 function run(F, p, maxit, step) {
+  // Current point with its loss, its gradient and the number of gradient evaluations (ev).
   const st = {x: S.x0, y: S.y0, ev: 1, hv: 0};
   st.f = F.f(st.x, st.y, p); st.g = F.g(st.x, st.y, p);
+  // Copy of what must be remembered about the current point.
   const snap = () => ({x: st.x, y: st.y, f: st.f, gn: nrm(st.g), ev: st.ev});
   const pts = [snap()];
   let status = 'max';
   for (let k = 0; k < maxit; k++) {
+    // The gradient is almost zero: arrived.
     if (nrm(st.g) < TOL) { status = 'conv'; break; }
     const s = step(st);
     if (s) { status = s; break; }
+    // The point has left for infinity: the method diverges.
     if (!isFinite(st.f) || Math.abs(st.x) > 1e6 || Math.abs(st.y) > 1e6) { status = 'div'; break; }
     pts.push(snap());
   }
   if (status === 'max' && nrm(st.g) < TOL) status = 'conv';
   const last = pts[pts.length - 1];
   let kind = '';
+  // A zero gradient is not always a minimum. The signs of the two curvatures tell what it is:
+  // both positive = minimum, both negative = maximum, one of each = saddle.
   if (status === 'conv') {
     const [l1, l2] = eig2(hess(F, p, last.x, last.y)), eps = 1e-6 * Math.max(1, Math.abs(l1), Math.abs(l2));
     kind = l1 > eps ? 'minimum' : l2 < -eps ? 'maximum' : (l1 < -eps && l2 > eps) ? 'saddle point' : 'flat plateau (not a minimum)';
@@ -325,25 +366,36 @@ function run(F, p, maxit, step) {
   return {pts, status, kind};
 }
 
+// moveTo: go to a point and evaluate it there (one evaluation).
+// take: go to a point that the line search has already evaluated, and add the n evaluations it used.
 function moveTo(st, F, p, x, y) { st.x = x; st.y = y; st.f = F.f(x, y, p); st.g = F.g(x, y, p); st.ev++; }
 function take(st, r) { st.x = r.x; st.y = r.y; st.f = r.f; st.g = r.g; st.ev += r.n; }
 
+// ----- The four methods -----
 const RUN = {
   gd(F, p) {
+    // The slider gives log10(α), so that very small and large steps are both easy to choose.
+    // Gradient descent: new point = point - α · gradient.
     const a = 10 ** S.alpha;
     return run(F, p, S.maxit, st => moveTo(st, F, p, st.x - a * st.g[0], st.y - a * st.g[1]));
   },
   newton(F, p) {
     return run(F, p, S.maxit, st => {
+      // Newton: use the exact Hessian [[a, b], [b, d]].
       let [a, b, , d] = hess(F, p, st.x, st.y);
       st.hv++;
+      // Safeguarded variant: if a curvature is negative or almost zero, add τ to the diagonal. This shifts
+      // both eigenvalues up by τ, so the matrix becomes positive definite and the step goes downhill.
       if (S.nmode === 'safe') {
         const [l1, l2] = eig2([a, b, b, d]), sc = Math.max(1, Math.abs(l2));
         if (l1 < 1e-6 * sc) { const tau = -l1 + 1e-3 * sc; a += tau; d += tau; }
       }
+      // The determinant is zero when the Hessian cannot be inverted.
       const det = a * d - b * b;
       if (!(Math.abs(det) > 1e-14)) return 'sing';
+      // Solve Hessian · step = -gradient with the formula for the inverse of a 2×2 matrix.
       const dx = -(d * st.g[0] - b * st.g[1]) / det, dy = -(-b * st.g[0] + a * st.g[1]) / det;
+      // Pure Newton: full step, no check at all.
       if (S.nmode === 'pure') { moveTo(st, F, p, st.x + dx, st.y + dy); return; }
       const r = wolfe(F, p, st.x, st.y, st.f, st.g, dx, dy);
       st.ev += r.n;
@@ -352,9 +404,12 @@ const RUN = {
     });
   },
   bfgs(F, p) {
+    // BFGS: H estimates the INVERSE Hessian and starts as the identity matrix.
     let H = [1, 0, 0, 1], first = true;
     return run(F, p, S.maxit, st => {
+      // Direction p = -H · gradient.
       let dx = -(H[0] * st.g[0] + H[1] * st.g[1]), dy = -(H[2] * st.g[0] + H[3] * st.g[1]);
+      // If the direction does not go downhill, forget H and use the steepest descent direction.
       if (S.ls === 'wolfe' && dx * st.g[0] + dy * st.g[1] >= 0) { H = [1, 0, 0, 1]; dx = -st.g[0]; dy = -st.g[1]; }
       const x = st.x, y = st.y, g = st.g;
       if (S.ls === 'wolfe') {
@@ -363,10 +418,15 @@ const RUN = {
         if (!r.ok) return 'ls';
         take(st, {...r, n: 0});
       } else moveTo(st, F, p, x + dx, y + dy);
+      // What we learn from the move: s = change of position, v (called y in the report) = change of gradient.
       const s = [st.x - x, st.y - y], v = [st.g[0] - g[0], st.g[1] - g[1]], sy = dot(s, v);
+      // Curvature safeguard: ignore the pair if sᵀy is not clearly positive.
       if (!isFinite(sy) || sy <= 1e-10 * nrm(s) * nrm(v)) return;
+      // After the first move, replace the identity by γI with γ = sᵀy / yᵀy, which has the right scale.
       if (first) { const gm = sy / dot(v, v); H = [gm, 0, 0, gm]; first = false; }
+      // BFGS update: H = V·H·Vᵀ + ρ·s·sᵀ, with ρ = 1/(sᵀy) and V = I - ρ·s·yᵀ. Here r is ρ.
       const r = 1 / sy, V = [1 - r * s[0] * v[0], -r * s[0] * v[1], -r * s[1] * v[0], 1 - r * s[1] * v[1]];
+      // First the product V·H, then the product with Vᵀ plus the term ρ·s·sᵀ.
       const VH = [V[0] * H[0] + V[1] * H[2], V[0] * H[1] + V[1] * H[3], V[2] * H[0] + V[3] * H[2], V[2] * H[1] + V[3] * H[3]];
       H = [
         VH[0] * V[0] + VH[1] * V[1] + r * s[0] * s[0], VH[0] * V[2] + VH[1] * V[3] + r * s[0] * s[1],
@@ -375,19 +435,24 @@ const RUN = {
     });
   },
   lbfgs(F, p) {
+    // L-BFGS: no matrix, only the last m pairs (Sm = the moves s, Ym = the gradient changes y).
     let Sm = [], Ym = [];
     return run(F, p, S.maxit, st => {
+      // Two-loop recursion, first loop: q starts as the gradient and goes from the newest pair to the oldest.
       const q = [st.g[0], st.g[1]], al = [];
       for (let i = Sm.length - 1; i >= 0; i--) {
         const a = dot(Sm[i], q) / dot(Ym[i], Sm[i]);
         al[i] = a; q[0] -= a * Ym[i][0]; q[1] -= a * Ym[i][1];
       }
+      // Middle: multiply by the starting matrix γI, where γ comes from the newest pair (1 if there is none).
       const L = Sm.length, gm = L ? dot(Sm[L - 1], Ym[L - 1]) / dot(Ym[L - 1], Ym[L - 1]) : 1;
       const r = [gm * q[0], gm * q[1]];
+      // Second loop: from the oldest pair to the newest. At the end r = H · gradient.
       for (let i = 0; i < L; i++) {
         const be = dot(Ym[i], r) / dot(Ym[i], Sm[i]);
         r[0] += Sm[i][0] * (al[i] - be); r[1] += Sm[i][1] * (al[i] - be);
       }
+      // Direction p = -H · gradient.
       let dx = -r[0], dy = -r[1];
       if (S.ls === 'wolfe' && dx * st.g[0] + dy * st.g[1] >= 0) { Sm = []; Ym = []; dx = -st.g[0]; dy = -st.g[1]; }
       const x = st.x, y = st.y, g = st.g;
@@ -399,12 +464,14 @@ const RUN = {
       } else moveTo(st, F, p, x + dx, y + dy);
       const s = [st.x - x, st.y - y], v = [st.g[0] - g[0], st.g[1] - g[1]], sy = dot(s, v);
       if (!isFinite(sy) || sy <= 1e-10 * nrm(s) * nrm(v)) return;
+      // Store the new pair, and drop the oldest one when there are more than m.
       Sm.push(s); Ym.push(v);
       if (Sm.length > S.mem) { Sm.shift(); Ym.shift(); }
     });
   },
 };
 
+// Text shown in the table for each reason to stop.
 const OUT = {
   conv: r => 'Converged to a ' + r.kind,
   max: () => 'Hit the iteration limit',
@@ -413,9 +480,12 @@ const OUT = {
   ls: () => 'Stopped: line search failed',
 };
 
+// cam = camera of the 3D view, R = results of the four methods, maxF = number of frames.
 let cam = null, R = {}, maxF = 0, colors = {}, ready = false, grid = null;
 
+// Height drawn for a loss value: the loss itself or log10(1 + loss), depending on the menu.
 const Z = f => S.zs === 'log' ? Math.log10(1 + Math.max(f, 0)) : f;
+// The colours are defined in the CSS. Hidden elements (pc-...) let the script read them.
 const color = id => getComputedStyle($('pc-' + id)).color;
 
 function readColors() {
@@ -423,6 +493,7 @@ function readColors() {
   for (const k of ['ink', 'mute', 'rule', 'bg']) colors[k] = color(k);
 }
 
+// Run the four methods with the current settings, and find the length of the animation.
 function compute() {
   const F = FNS[S.fn], p = S.fp[S.fn];
   R = {};
@@ -430,10 +501,12 @@ function compute() {
   maxF = Math.max(1, ...METHODS.filter(m => S.show[m.k]).map(m => R[m.k].pts.length - 1));
   S.frame = Math.min(S.frame, maxF);
   $('frame').max = maxF;
+  // Stability limit of gradient descent, 2/λmax, measured at the start point.
   const [l1, l2] = eig2(hess(F, p, S.x0, S.y0)), lm = Math.max(Math.abs(l1), Math.abs(l2));
   $('stab').textContent = lm > 0 ? 'Stability limit at the start: 2/λmax = ' + (+(2 / lm).toPrecision(3)) + (10 ** S.alpha > 2 / lm ? ' (α is above it)' : '') : '';
 }
 
+// Evaluate the loss on a regular grid: 70 × 70 for the 3D surface, 140 × 140 for the contour map.
 function buildGrid() {
   const F = FNS[S.fn], p = S.fp[S.fn];
   const mk = (n, r) => Array.from({length: n}, (_, i) => r[0] + (r[1] - r[0]) * i / (n - 1));
@@ -444,17 +517,20 @@ function buildGrid() {
   grid.zlo = lo; grid.zhi = hi;
 }
 
+// Colours of the surface, from low loss to high loss.
 const scale = () => {
   const dark = colors.bg && parseInt(colors.bg.match(/\d+/g)[0]) < 100;
   return dark ? [[0, '#0f1d24'], [0.5, '#2f5566'], [1, '#9fc2d3']] : [[0, '#2e6f8e'], [0.45, '#9cc0d1'], [1, '#f3f7f9']];
 };
 
+// Cut a path where it leaves the plotted area, so that a diverging run does not spoil the axes.
 function inBox(P) {
   const F = FNS[S.fn], out = [];
   for (const q of P) { if (q.x < F.xr[0] || q.x > F.xr[1] || q.y < F.yr[0] || q.y > F.yr[1]) break; out.push(q); }
   return out;
 }
 
+// The part of each path that is visible at iteration k.
 function pathsAt(k) {
   return METHODS.map(m => {
     const P = S.show[m.k] ? inBox(R[m.k].pts.slice(0, Math.min(k, R[m.k].pts.length - 1) + 1)) : [];
@@ -462,6 +538,7 @@ function pathsAt(k) {
   });
 }
 
+// Full redraw of the three charts. Used when a setting changes.
 function drawAll() {
   if (!ready) return;
   if (cam) keepCamera();
@@ -469,6 +546,7 @@ function drawAll() {
   buildGrid();
   const F = FNS[S.fn], ink = colors.ink, rule = colors.rule;
   const ax = (t, r) => ({title: {text: t}, range: r, color: ink, gridcolor: rule, zerolinecolor: rule, backgroundcolor: 'rgba(0,0,0,0)', showbackground: false});
+  // Draw the paths slightly above the surface, otherwise they would be half hidden in it.
   const lift = (grid.zhi - grid.zlo) * 0.012;
   const surf = {type: 'surface', x: grid.s.xs, y: grid.s.ys, z: grid.s.z, colorscale: scale(), showscale: false, opacity: 0.9,
     contours: {z: {show: true, usecolormap: true, project: {z: true}, width: 1}}, hovertemplate: '(%{x:.2f}, %{y:.2f})<extra></extra>', lighting: {ambient: 0.75, diffuse: 0.6, specular: 0.1}};
@@ -499,6 +577,7 @@ function drawAll() {
   drawTable();
 }
 
+// Points of the loss curves up to iteration k. 1e-16 avoids the logarithm of zero.
 function lossData(k) {
   return METHODS.map(m => {
     const P = S.show[m.k] ? R[m.k].pts.slice(0, Math.min(k, R[m.k].pts.length - 1) + 1) : [];
@@ -506,6 +585,7 @@ function lossData(k) {
   });
 }
 
+// full = true rebuilds the chart with its axes; false only updates the points (faster).
 function drawLoss(full) {
   const D = lossData(S.frame);
   if (full) {
@@ -522,6 +602,7 @@ function drawLoss(full) {
   } else Plotly.restyle('loss', {x: D.map(d => d.x), y: D.map(d => d.y)}, [0, 1, 2, 3]);
 }
 
+// One line per visible method. The outcome appears when its path has been shown completely.
 function drawTable() {
   const k = S.frame;
   $('tbl').tBodies[0].innerHTML = METHODS.filter(m => S.show[m.k]).map(m => {
@@ -532,6 +613,7 @@ function drawTable() {
   }).join('');
 }
 
+// Light redraw used at each step of the animation: only the paths move, the surfaces stay.
 function drawFrame() {
   $('frame').value = S.frame;
   $('framev').textContent = 'Iteration ' + S.frame + ' of ' + maxF;
@@ -544,7 +626,10 @@ function drawFrame() {
   drawTable();
 }
 
+// grab = true while the user is dragging the 3D view. The 3D paths are not updated during the drag,
+// because an update would interrupt the rotation.
 let grab = false;
+// Read the current camera angle from Plotly and store it, so that a redraw does not reset the view.
 function keepCamera() {
   const gd = $('surf'), sc = gd._fullLayout?.scene?._scene;
   if (sc && gd.layout?.scene) { cam = sc.getCamera(); gd.layout.scene.camera = cam; }
@@ -556,6 +641,7 @@ function frame3(P) {
     'marker.size': P.map(a => a.map((_, j) => j === a.length - 1 ? 6 : 2.5))}, [1, 2, 3, 4]);
 }
 
+// Build the sliders of the selected surface.
 function renderParams() {
   const F = FNS[S.fn];
   $('fparams').innerHTML = F.params.map(q => '<label for="fp-' + q.id + '"><span class="row">' + q.label + ' <b id="fpv-' + q.id + '"></b></span><input id="fp-' + q.id + '" type="range" min="' + q.min + '" max="' + q.max + '" step="' + q.step + '"></label>').join('')
@@ -570,6 +656,7 @@ function renderParams() {
   $('y0l').textContent = 'Start ' + F.labels[1];
 }
 
+// Copy the state S into the controls, so that the page always shows the values really used.
 function syncControls() {
   $('fn').value = S.fn; $('zs').value = S.zs; $('x0').value = +S.x0.toFixed(3); $('y0').value = +S.y0.toFixed(3);
   $('alpha').value = S.alpha; $('alphav').textContent = +(10 ** S.alpha).toPrecision(3);
@@ -581,6 +668,8 @@ function syncControls() {
   $('play').textContent = S.playing ? 'Pause' : 'Play';
 }
 
+// Recompute and redraw after a change. requestAnimationFrame groups several quick changes (such as a
+// slider being dragged) into one single update.
 let pend = 0;
 function changed(restart) {
   if (pend) return;
@@ -595,8 +684,10 @@ function changed(restart) {
   });
 }
 
+// Respect the system setting "reduce motion": then no animation, the final result is shown at once.
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let raf = 0, last = 0;
+// The animation: show one more iteration every 1000 / speed milliseconds.
 function loop() {
   cancelAnimationFrame(raf); last = 0;
   const tick = t => {
@@ -612,8 +703,10 @@ function loop() {
   raf = requestAnimationFrame(tick);
 }
 
+// New start point, from the number boxes or from a click on the contour map.
 function setStart(x, y) { S.x0 = x; S.y0 = y; changed(true); }
 
+// Connect every control of the page to the state S.
 function bind() {
   $('fn').addEventListener('change', e => { S.fn = e.target.value; const F = FNS[S.fn]; S.x0 = F.start[0]; S.y0 = F.start[1]; S.zs = F.zs; S.alpha = F.a; cam = null; renderParams(); changed(true); });
   $('zs').addEventListener('change', e => { S.zs = e.target.value; changed(false); });
@@ -633,6 +726,7 @@ function bind() {
     else { if (S.frame >= maxF) S.frame = 0; S.playing = true; drawFrame(); loop(); }
     $('play').textContent = S.playing ? 'Pause' : 'Play';
   });
+  // The two arrow buttons: stop the animation and move by one iteration.
   const stepBy = d => { S.playing = false; cancelAnimationFrame(raf); $('play').textContent = 'Play'; S.frame = Math.max(0, Math.min(maxF, S.frame + d)); drawFrame(); };
   $('back').addEventListener('click', () => stepBy(-1));
   $('fwd').addEventListener('click', () => stepBy(1));
@@ -647,6 +741,7 @@ function bind() {
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', redraw);
 }
 
+// First launch: default values, controls, first computation, then the charts.
 function start(saved) {
   if (saved && typeof saved === 'object' && FNS[saved.fn]) {
     for (const k of Object.keys(S)) if (k in saved && k !== 'fp' && k !== 'show') S[k] = saved[k];
@@ -660,6 +755,7 @@ function start(saved) {
   compute();
   if (reduce && !saved?.fn) S.frame = maxF;
   syncControls();
+  // Plotly comes from the internet. If it could not be loaded, the table still works.
   if (window.Plotly) {
     ready = true;
     for (const w of ['w1', 'w2', 'w3']) $(w).remove();

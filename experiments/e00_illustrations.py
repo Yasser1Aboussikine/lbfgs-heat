@@ -25,10 +25,12 @@ from lbfgs_heat.quadratic import Quadratic
 
 
 def heat_problem_figure():
+    """Left: the temperature everywhere. Middle: profiles along the rod. Right: the 30 °C question."""
     rod = Rod()
     p = heat_problem(0)
     x = torch.linspace(0, rod.length, 201)
     t = torch.linspace(0, rod.t_end, 201)
+    # Every combination of 201 positions and 201 times.
     X, T = torch.meshgrid(x, t, indexing="ij")
     temp = exact_temperature(X, T, rod)
 
@@ -48,6 +50,7 @@ def heat_problem_figure():
 
     ax = axes[2]
     centre = exact_temperature(torch.full_like(t, rod.length / 2), t, rod)
+    # The exact answer, 453.86 s.
     t_star = exact_cooling_time(30.0, rod)
     ax.plot(t, centre, color="C3", label="centre x = L/2")
     ax.axhline(30, color="gray", ls=":")
@@ -61,14 +64,18 @@ def heat_problem_figure():
 
 
 def network_figure():
+    """Draw the network neuron by neuron and count the parameters of each layer."""
     layers = [2, 16, 16, 1]
+    # Horizontal position of each layer.
     xs = [0, 3.8, 7.6, 11.4]
     labels_in = ["t (scaled)", "x (scaled)"]  # drawn bottom to top
     fig, ax = plt.subplots(figsize=(11, 5.2))
 
     def ys(n):
+        """Vertical positions of the n neurons of a layer, centred on zero."""
         return np.linspace(-(n - 1) / 2, (n - 1) / 2, n) * (0.42 if n > 2 else 2.2)
 
+    # One thin line per weight: every neuron is connected to every neuron of the next layer.
     for (x0, n0), (x1, n1) in zip(zip(xs, layers), zip(xs[1:], layers[1:])):
         for y0 in ys(n0):
             for y1 in ys(n1):
@@ -107,14 +114,17 @@ def network_figure():
 
 
 def challenges_figure():
+    """Why training is hard: (a) narrow valleys, (b) and (c) directions that curve downwards."""
     fig, axes = plt.subplots(1, 3, figsize=(11.5, 3.9))
 
     # (a) 2D quadratic with condition number 25: GD zig-zags, L-BFGS uses curvature.
     angle = math.radians(30)
+    # Rotation by 30°, so that the valley is not aligned with the axes.
     Q = torch.tensor([[math.cos(angle), -math.sin(angle)], [math.sin(angle), math.cos(angle)]])
     quad = Quadratic(Q @ torch.diag(torch.tensor([1.0, 25.0])) @ Q.T, torch.zeros(2))
 
     def path_of(run):
+        """Callback that records the two coordinates at each iteration, to draw the path."""
         return lambda k, z: {"z0": z[0].item(), "z1": z[1].item()}
 
     start = torch.tensor([-4.0, 1.5])
@@ -136,6 +146,7 @@ def challenges_figure():
     p = heat_problem(0)
     trained = lbfgs(p.obj, p.theta0, LBFGSConfig(max_evals=20_000)).x
     H0 = dense_hessian(p.obj, p.theta0)
+    # eigh also returns the eigenvectors (the directions), which panel (c) needs.
     eig0, vec0 = torch.linalg.eigh(H0)
     eig1 = torch.linalg.eigvalsh(dense_hessian(p.obj, trained))
     ax = axes[1]
@@ -143,6 +154,7 @@ def challenges_figure():
         e = eig.flip(0).numpy()
         ax.plot(np.arange(1, len(e) + 1), e, ".", ms=3, color=c, label=label)
     ax.axhline(0, color="black", lw=0.6)
+    # symlog = logarithmic for large values but linear near zero, so negative values can be shown.
     ax.set_yscale("symlog", linthresh=1e-8)
     ax.set(title="(b) Hessian eigenvalues of the network loss\n(largest first, symmetric log scale)", xlabel="eigenvalue index (of 337)", ylabel="eigenvalue λ")
     ax.legend(fontsize=8, loc="lower left")
@@ -153,6 +165,7 @@ def challenges_figure():
     ax = axes[2]
     s = torch.linspace(-0.6, 0.6, 121)
     for v, label, c in ((vec0[:, -1], f"top eigenvector, λ = {eig0[-1]:.2f}", "C3"), (vec0[:, 0], f"most negative, λ = {eig0[0]:.2f}", "C2")):
+        # Walk a distance s from θ0 along the direction v and compute the loss each time.
         losses = [p.obj(p.theta0 + si * v)[0] for si in s]
         ax.plot(s, losses, color=c, label=label)
     ax.set(title="(c) Loss along two directions\nthrough θ₀", xlabel="distance s along the direction", ylabel="training loss L(θ₀ + s·v)")
