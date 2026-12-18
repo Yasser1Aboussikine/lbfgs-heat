@@ -64,6 +64,7 @@ Run the scripts in this order (E02 picks the GD step that later experiments use)
 | `experiments/e08_failures.py` | no line search, no safeguard, unscaled inputs, mini-batches | 15 min |
 | `experiments/e09_comparison.py` | GD, GD+Armijo, L-BFGS vs SciPy, PyTorch, Adam | 15 min |
 | `experiments/e10_physics.py` | cooling time, BC/IC, PDE residual, decay rate, extrapolation | 3 min |
+| `experiments/slides_figures.py` | figures for the slides, including the two-weight worked example | 20 s |
 
 ```powershell
 uv run python experiments/e01_quadratic.py

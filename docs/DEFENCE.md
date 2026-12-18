@@ -1,31 +1,53 @@
 # Presentation script and defence preparation
 
-Slides: `report/slides.pdf` (13 slides, 10 minutes). Report: `report/report.pdf`.
+Slides: `report/slides.pdf` (25 slides, 10 minutes). Report: `report/report.pdf`.
 Both are rebuilt with `uv run python report/build.py`.
 
 Every member must be able to explain the method and defend the numerical choices, so **both of you should
 rehearse every slide**, not only your own half. The split below is a suggestion.
 
-## Talk script (about 45 s per slide)
+## Talk script
 
-| # | Slide | Speaker | Key sentence to land |
-|---|---|---|---|
-| 1 | Title | Yasser | "We built our own L-BFGS and tested when it beats gradient descent." |
-| 2 | Motivation and question | Yasser | A surrogate must be trained; the optimiser decides cost and accuracy. Exact answer: 453.86 s. |
-| 3 | Model and data | Yasser | Exact solution = ground truth; network with 337 parameters; tanh because L-BFGS needs smoothness. |
-| 4 | Why training is hard | Yasser | Ill-conditioned (GD crawls), non-convex (uphill steps possible), flat valleys (weights not unique). |
-| 5 | L-BFGS idea | Yasser | Secant pairs give curvature; two-loop costs 4mn, not n². |
-| 6 | Safeguards and proofs | Hamza | Wolfe ⇒ sᵀy > 0 ⇒ H stays SPD ⇒ always downhill. Only a stationary point is guaranteed. |
-| 7 | Verification | Hamza | Matches explicit BFGS to 1e-10; GD ∝ κ, L-BFGS ∝ √κ; same cost as SciPy and PyTorch. |
-| 8 | Numerical parameters | Hamza | m = 10, η0 = 1; GD diverges exactly where 2/λ_max predicts. |
-| 9 | Convergence and stopping | Hamza | ε = 1e-6 is where tightening stops paying; slow tail explained by flat valley. |
-| 10 | Comparison | Yasser | 610 vs never (GD) vs 13 429 (Adam) evaluations to 0.1 °C; curvature, not step control. |
-| 11 | Stability | Hamza | Two independent L-BFGS codes agree under noise ⇒ model sensitivity, not instability. |
-| 12 | Where it breaks | Hamza | Each safeguard removed produces the failure the theory predicts. |
-| 13 | Answer and conclusions | Yasser | 453.64 s vs exact 453.86 s; when to use L-BFGS and when not. |
+25 slides in 10 minutes is only 24 s per slide on average. Spend about 40 s on the slides marked **key** and
+10 s on the ones marked *quick* (say one sentence and move on). If the talk runs long, skip slides 5, 12 and 21.
 
-13 slides in 10 minutes is about 45 s each. If a rehearsal runs long, shorten slide 7 (verification) or
-slide 9 (convergence) to one sentence each.
+| # | Slide | Speaker | Key sentence to land | Pace |
+|---|---|---|---|---|
+| 1 | Title | Yasser | "How do you train a network well? We built L-BFGS to find out." | *quick* |
+| 2 | The rod problem | Yasser | Hot rod, cold ends. When does the centre reach 30 °C? Exact answer: 453.86 s. |  |
+| 3 | Motivation | Yasser | Real parts have no formula. We use a rod that does, so we can measure every error. |  |
+| 4 | The network | Yasser | 2 → 16 → 16 → 1, 337 weights stacked into one vector θ. |  |
+| 5 | One neuron | Yasser | Weighted sum plus bias, then tanh. tanh because curvature needs a smooth function. | *quick* |
+| 6 | Training | Yasser | The loss is a landscape with 337 directions. Training = finding the lowest point. |  |
+| 7 | Backpropagation | Yasser | Chain rule from the end back to the start: one pass gives all 337 slopes. |  |
+| 8 | Gradient descent | Yasser | Step against the slope: (1, 1) → (1.3, 1.5), loss 2.5 → 0.265. |  |
+| 9 | Where GD fails | Yasser | Same method: 8 steps in a round valley, 204 in a narrow one. One α cannot suit both directions. | **key** |
+| 10 | Curvature | Yasser | Eigenvalues = curvature along the natural directions. Their ratio κ says how narrow the valley is. |  |
+| 11 | Newton | Yasser | Fit a parabola, jump to its bottom: p = −A⁻¹g. | **key** |
+| 12 | Newton by hand | Yasser | One step, loss exactly 0, because this loss is a parabola. | *quick* |
+| 13 | Limits of Newton | Hamza | n² derivatives, n³ solve, and it can stop at a saddle. |  |
+| 14 | Quasi-Newton idea | Hamza | Curvature ≈ change in slope ÷ distance. The secant method in many variables. | **key** |
+| 15 | BFGS update | Hamza | Erase what H said about this direction, insert the new measurement. H y = s holds exactly. | **key** |
+| 16 | BFGS by hand | Hamza | After 2 pairs, H₂ = A⁻¹ exactly, without ever computing A. |  |
+| 17 | Line search | Hamza | Wolfe step ⇒ sᵀy > 0 ⇒ H positive definite ⇒ always downhill. |  |
+| 18 | Limits of BFGS | Hamza | H has n² numbers: 8 TB for a million weights. |  |
+| 19 | L-BFGS idea | Hamza | H is only a recipe. Keep the last m pairs and throw the matrix away. | **key** |
+| 20 | Two-loop recursion | Hamza | Backward, scale, forward. Same result as the matrix, about 4mn operations. | **key** |
+| 21 | L-BFGS by hand | Hamza | One stored pair already beats the second GD step: 0.018 against 0.043. | *quick* |
+| 22 | What we built | Hamza | Our own code, checked against the matrix, SciPy and PyTorch. m = 10. |  |
+| 23 | Results | Yasser | 610 evaluations to 0.1 °C; Adam needs 13 429; GD never gets there in 20 000. | **key** |
+| 24 | Reliability and failures | Hamza | Needs a line search, scaled inputs and exact gradients. |  |
+| 25 | Answer and conclusions | Yasser | 453.64 s against the exact 453.86 s. When to use each method. | **key** |
+
+## The worked example, if they ask you to redo it
+
+Neuron ŷ = w₁x₁ + w₂x₂, samples (1,1) → 3 and (1,2) → 5, start w = (1, 1), minimum w = (1, 2).
+
+- Gradient: average of 2 · error · input. With errors −1 and −2: −1·(1,1) − 2·(1,2) = (−3, −5).
+- Hessian A = (1,1)(1,1)ᵀ + (1,2)(1,2)ᵀ = [[2, 3], [3, 5]], eigenvalues 0.146 and 6.854, κ = 47.
+- For a quadratic, y = A s exactly. For s = (0.3, 0.5): y = (2.1, 3.4).
+- Slide 16 uses the *best* step length η = −gᵀp / (pᵀAp), which is known for a quadratic. On the real network we
+  use the Wolfe line search, so H only approximates the inverse Hessian.
 
 ## Likely questions and short answers
 
@@ -34,6 +56,13 @@ slide 9 (convergence) to one sentence each.
 - *What does the two-loop recursion compute?* The product H_k g_k, where H_k is the BFGS inverse-Hessian
   approximation built from the last m pairs starting from γI. It never forms the matrix: 4mn operations,
   2mn memory. Our test checks it against the explicit matrix of the BFGS formula to 1e-10.
+- *Is your update the one some videos show, H + ssᵀ/(sᵀy) − H y yᵀ H/(yᵀH y)?* No, that is DFP, an older
+  relative of BFGS. Ours is H ← V H Vᵀ + ρ s sᵀ with V = I − ρ s yᵀ. Both satisfy H y = s; BFGS is more robust
+  in practice.
+- *How fast do they converge?* BFGS can be superlinear under suitable conditions. L-BFGS is generally only linear,
+  because it forgets old pairs.
+- *Why not plain BFGS for 337 weights?* It would fit (0.9 MB). We studied L-BFGS because it also works for larger
+  networks. We did not run a full-BFGS comparison on the heat problem.
 - *Why γ = sᵀy / yᵀy?* It is a Rayleigh-quotient estimate of the inverse curvature along the latest step,
   so the step has the right length and η = 1 is usually accepted (E05: 1.1 line-search evaluations per
   iteration).

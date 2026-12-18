@@ -1,11 +1,15 @@
-// 10-minute presentation. Build with:  uv run python report/build.py
+// Defence slides (25). Build with:  uv run python report/build.py
 #set document(title: "L-BFGS for Neural Network Training", author: ("Yasser Aboussikine", "Hamza Ifleh"))
 #set page(width: 33.867cm, height: 19.05cm, margin: (x: 1.6cm, top: 1.4cm, bottom: 1.2cm))
 #set text(font: ("Libertinus Sans", "New Computer Modern Sans", "Libertinus Serif"), size: 19pt)
 #set par(leading: 0.55em)
 #set list(spacing: 0.7em)
 #show math.equation: set text(size: 19pt)
-#show table: set text(size: 15pt)
+#show table: it => {
+  set text(size: 17pt)
+  show math.equation: set text(size: 17pt)
+  it
+}
 #set table(stroke: (x, y) => if y == 0 { (bottom: 0.6pt) } else { none }, inset: (x: 8pt, y: 5pt))
 
 #let accent = rgb("#1f5f99")
@@ -21,189 +25,516 @@
   place(bottom + right, dy: 0.6cm, text(size: 12pt, fill: gray)[#context counter-slide.display() #h(0.5em) L-BFGS for neural network training])
   pagebreak(weak: true)
 }
-#let img(path, width: 100%, height: auto) = image("../figures/" + path, width: width, height: height)
+#let img(path, width: 100%, height: auto) = image("../figures/" + path, width: width, height: height, fit: "contain")
 #let note(body) = block(fill: rgb("#eef4fa"), inset: 10pt, radius: 4pt, width: 100%, body)
+
+// Colours used everywhere: one per method
+#let c-gd = rgb("#e07b00")
+#let c-newton = rgb("#2a8c4a")
+#let c-bfgs = rgb("#7b3fa0")
+#let c-lbfgs = accent
+#let c-bad = rgb("#c0392b")
+#let fig(name, width: 100%, height: auto) = align(center, img("slides_" + name + ".png", width: width, height: height))
+#let eq(body, size: 24pt, fill: rgb("#eef4fa")) = block(fill: fill, inset: (x: 14pt, y: 12pt), radius: 4pt, width: 100%, align(center, {
+  show math.equation: set text(size: size)
+  body
+}))
+#let box-step(title, body, color: accent) = block(width: 100%, stroke: 1.5pt + color, radius: 5pt, inset: 10pt, {
+  text(fill: color, weight: "bold", title)
+  v(-0.3em)
+  body
+})
+#let arrow = align(center + horizon, text(size: 26pt, fill: accent, sym.arrow.r))
+#let col(color, body) = text(fill: color, body)
 
 // 1
 #counter-slide.step()
 #align(center + horizon)[
   #text(size: 34pt, weight: "bold", fill: accent)[Numerical Investigation of L-BFGS\ for Neural Network Training]
   #v(0.4em)
-  #text(size: 22pt)[Convergence, Stability, and Computational Efficiency]
+  #text(size: 22pt)[From gradient descent to Newton, BFGS and L-BFGS]
   #v(1.2em)
   Yasser Aboussikine #h(1.5em) Hamza Ifleh \
   #text(size: 16pt)[EGR 4333 Numerical Methods for Engineers · Al Akhawayn University · December 2026]
 ]
 #pagebreak()
 
-#slide[Motivation and question][
+// 2
+#slide[The problem: a hot rod cools down][
+  #fig("rod", height: 8cm)
   #grid(columns: (1fr, 1fr), gutter: 1cm,
-  [
-    - Engineers need temperature fields again and again. A *surrogate* (here a small neural network) answers instantly once trained.
-    - Training = minimising the error over the network's parameters: an *optimisation problem*.
-  ],
-  [
-    - The *optimiser* decides cost, accuracy and whether training works at all.
-    - Test case with an *exact* answer: a cooling rod. *When does its centre reach 30 °C?*
-  ],
+    [*Heat equation* (physics of the rod)
+     #eq(size: 20pt)[$ (partial T)/(partial t) = D (partial^2 T)/(partial x^2) $]],
+    [*Exact solution* (both ends held at 20 °C)
+     #eq(size: 20pt)[$ T(x,t) = 20 + 60 sin((pi x)/L) e^(-D pi^2 t \/ L^2) $]],
   )
-  #align(center, img("e00_heat_problem.png", width: auto, height: 6.6cm))
-  #note[*Question:* can L-BFGS train the network more efficiently and reliably than gradient descent, and how do its numerical parameters affect convergence, stability and accuracy?]
+  #note[*Engineering question:* when does the centre reach 30 °C?]
 ]
 
-#slide[Model and data][
-  #grid(columns: (0.9fr, 1.1fr), gutter: 0.8cm,
-  [
-    *Physics* (1D, constant $D$, no heat source)
-    $ (partial T)/(partial t) = D (partial^2 T)/(partial x^2), quad T(0,t) = T(L,t) = 20 "°C" $
-    *Exact solution* (ground truth)
-    $ T = 20 + 60 sin(pi x\/L) e^(-t\/tau), quad tau approx 253 "s" $
-    Centre at 30 °C: $t^* = 453.86$ s.
-
-    *Data:* 1 000 random training points, 101 × 61 test grid. Inputs scaled to $[-1, 1]$.
-
-    *Training:* $min_theta cal(L)(theta) = 1/N sum_i (hat(T)_i - T_i)^2$ over 337 numbers $theta$.
-  ],
-  [
-    #img("e00_network.png")
-    #text(size: 15pt)[Each neuron: $h = tanh(w dot "inputs" + b)$. tanh is smooth, which L-BFGS needs.]
-  ],
+// 3
+#slide[Motivation: why train a network for this?][
+  #v(1.2em)
+  #grid(columns: (1fr, 1.2cm, 1fr, 1.2cm, 1fr), align: horizon,
+    box-step[Real part, no formula][3D shape, changing material, radiation. Needs a simulation: *minutes per run*.],
+    arrow,
+    box-step[Train a network once][Learn temperature from a few hundred simulations.],
+    arrow,
+    box-step[Ask thousands of questions][Each answer takes *microseconds*. This is a _surrogate model_.],
   )
-]
-
-#slide[Why training is hard][
-  #align(center, img("e00_challenges.png", width: auto, height: 8.6cm))
-  #set text(size: 15pt)
-  #show math.equation: set text(size: 15pt)
-  #grid(columns: (1fr, 1fr, 1fr), gutter: 0.8cm,
-  [*Ill-conditioned:* curvature differs by $10^9$ or more between directions. GD must use $alpha < 2\/lambda_max$, so it crawls along flat directions (cost $prop kappa$).],
-  [*Non-convex:* 145 of 337 directions curve downwards at the start. A Newton-type step can point uphill, so safeguards are needed.],
-  [*Flat valleys:* $>10^(26)$ equivalent weight vectors. Compare temperatures, never weights; the final convergence is slow.],
-  )
-]
-
-#slide[L-BFGS: curvature without the Hessian][
-  #grid(columns: (1fr, 1fr), gutter: 1.2cm,
-  [
-    - Newton: $p = -(nabla^2 cal(L))^(-1) g$, too costly to form.
-    - Store pairs $s_k = theta_(k+1) - theta_k$, $y_k = g_(k+1) - g_k$, which satisfy $y_k approx nabla^2 cal(L) s_k$.
-    - BFGS update of the inverse Hessian:
-      $ H_(k+1) = V_k^top H_k V_k + rho_k s_k s_k^top, quad rho_k = 1\/(y_k^top s_k) $
-    - *Limited memory:* keep only the last $m$ pairs, start from $gamma_k I$, and apply $H g$ by the *two-loop recursion*.
-    - Cost $4 m n$ flops, memory $2 m n$ (vs $n^2$).
-  ],
-  [
-    #text(size: 14pt, raw(
-"q ← g
-for i = newest … oldest:
-    αi ← ρi siᵀq;   q ← q − αi yi
-r ← γ q        γ = sᵀy / yᵀy (newest)
-for i = oldest … newest:
-    β ← ρi yiᵀr;    r ← r + (αi − β) si
-p ← −r                       # = −H g
-η ← strong Wolfe line search
-store (s, y) only if sᵀy > 0", lang: none))
-    #v(0.4em)
-    #note[All of this is our own code. PyTorch only gives the network and its gradient.]
-  ],
-  )
-]
-
-#slide[Why the safeguards matter (with proofs)][
-  - *Strong Wolfe:* $cal(L)(theta + eta p) <= cal(L)(theta) + c_1 eta g^top p$ and $abs(nabla cal(L)(theta + eta p)^top p) <= c_2 abs(g^top p)$, with $c_1 = 10^(-4)$, $c_2 = 0.9$.
-  - *Prop. 1:* Wolfe $=>$ $y^top s >= eta (c_2 - 1) g^top p > 0$.
-  - *Prop. 2:* $H_k$ SPD and $s^top y > 0$ $=>$ $H_(k+1)$ SPD, since $z^top H_(k+1) z = (V z)^top H (V z) + rho (s^top z)^2 > 0$.
-  - So $p = -H g$ is always a descent direction.
-  - *Zoutendijk:* $sum cos^2 theta_k norm(g_k)^2 < infinity$, so $norm(g_k) -> 0$ if $cos theta_k >= delta > 0$.
-  - R-linear rate only for *uniformly convex* $cal(L)$ (Liu & Nocedal 1989). Our loss is non-convex, so we expect only a *stationary point*.
-]
-
-#slide[Verification][
-  #grid(columns: (1fr, 1fr), gutter: 1.2cm,
-  [
-    - Two-loop vs explicit BFGS matrix: agree to $10^(-10)$
-    - Autograd vs finite differences: $10^(-5)$; Hessian-vector products: $4 times 10^(-11)$
-    - Every step satisfies the Wolfe conditions; Rosenbrock solved
-    - *Quadratic* $1/2 z^top A z - b^top z$ with known $z^*$:
-      - GD cost $prop kappa$, as theory says
-      - L-BFGS cost $prop sqrt(kappa)$
-    - Same effort as SciPy and PyTorch L-BFGS on the network (333 / 329 / 327 evaluations to loss $10^(-5)$)
-  ],
-  img("e01_quadratic.png"),
-  )
-]
-
-#slide[Numerical parameters][
-  #img("e04_memory.png")
+  #v(1.5em)
   #grid(columns: (1fr, 1fr), gutter: 1cm,
-  [
-    *Memory $m$:* cost to loss $10^(-5)$ falls 1 295 → 230; accuracy saturates at $m = 10$.
-  ],
-  [
-    *Initial step $eta_0$:* 1 is best (333 evals). 4 needs backtracking; 0.25 takes short steps (+60 % iterations).
-  ],
+    [
+      *The hard step is training*
+      - Training means finding the best weights.
+      - The *optimiser* finds them. It decides the cost, the accuracy, and whether training works at all.
+    ],
+    [
+      *Why use a rod that has a formula?*
+      - We do not need a network for this rod.
+      - The formula lets us *measure every error exactly*, so we can judge the optimiser.
+    ],
   )
-  #note[*GD step:* stable only if $alpha < 2\/lambda_max = 0.37$; it diverges from 0.5. Best $alpha = 0.1$. GD settles at $lambda_max = 2\/alpha$ ("edge of stability").]
+  #v(1.2em)
+  #note[*Our question:* can L-BFGS train the network faster and more accurately than gradient descent, and why?]
 ]
 
-#slide[Convergence and stopping][
-  #img("e06_convergence.png")
-  - Test error falls about 3× per decade of $epsilon$ down to $10^(-6)$, then the tail is very slow: we use $epsilon = 10^(-6)$.
-  - Slow tail explained: Hessian at the solution has 117 small negative eigenvalues and near-zero ones (flat valley), so convex theory does not apply.
-  - Zoutendijk check: $cos theta_k > 0$ at every iteration, and all curvature pairs stored.
+// 4
+#slide[The neural network][
+  #grid(columns: (1.55fr, 1fr), gutter: 0.8cm, align: horizon,
+    img("e00_network.png"),
+    [
+      - *In:* position $x$ and time $t$
+      - *Out:* temperature $hat(T)$
+      - Two hidden layers of 16 neurons
+
+      #eq(size: 19pt)[$ h_1 &= tanh(W_1 [x, t]^top + b_1) \ h_2 &= tanh(W_2 h_1 + b_2) \ hat(T) &= W_3 h_2 + b_3 $]
+
+      All weights and biases are stacked into one vector:
+      #eq(size: 21pt)[$ theta in RR^337 $]
+    ],
+  )
+  #note[*Training data:* 1 000 random points $(x, t)$ with their exact temperature.]
 ]
 
-#slide[L-BFGS vs gradient descent][
-  #align(center, img("e09_comparison.png", width: 72%))
-  #grid(columns: (1.15fr, 1fr), gutter: 1cm,
-  table(
-    columns: 4,
-    table.header[][evals to 0.1 °C][RMSE at 20k][time to 0.1 °C],
-    [GD ($alpha = 0.1$)], [never], [0.62 °C], [—],
-    [GD + Armijo], [never], [0.74 °C], [—],
-    [Adam], [13 429], [0.071 °C], [7.7 s],
-    [*L-BFGS (ours)*], [*610*], [*0.012 °C*], [*0.49 s*],
-  ),
-  [
-    - GD with the same line search does not help: *curvature* is what wins.
-    - 1.6× costlier per evaluation, 20× fewer evaluations than Adam.
-    - SciPy and PyTorch L-BFGS trace the same curves.
-  ],
+// 5
+#slide[What one neuron does][
+  #fig("neuron", height: 7.4cm)
+  #grid(columns: (1fr, 1fr), gutter: 1cm, align: horizon,
+    eq[$ z = w_1 x + w_2 t + b, quad h = tanh(z) $],
+    [
+      - *Weights* $w$: how much each input matters
+      - *Bias* $b$: shifts the curve left or right
+      - *tanh*: bends the line, so the network can fit curves
+    ],
+  )
+  #note[*Why tanh?* It is smooth everywhere. Newton, BFGS and L-BFGS all use curvature, which needs a smooth function. ReLU has a corner.]
+]
+
+// 6
+#slide[Training: make the error as small as possible][
+  #fig("training", height: 7.8cm)
+  #grid(columns: (1.1fr, 1fr), gutter: 1cm, align: horizon,
+    eq[$ cal(L)(theta) = 1/N sum_(i=1)^N (hat(T)_i - T_i)^2 $],
+    [
+      - $cal(L)$ is the *loss*: the average squared error.
+      - Each choice of the 337 weights gives one height on a landscape.
+      - *Training = finding the lowest point.*
+    ],
   )
 ]
 
-#slide[Stability vs model sensitivity][
-  #img("e07_stability.png")
-  - 20 seeds: 0.012 °C (IQR 0.010–0.014) vs GD 0.62 °C. No poor minima.
-  - *Noise:* our L-BFGS and SciPy's grow the same way, below $sigma sqrt(p\/N)$, so this is *model sensitivity, not instability*.
-  - $10^(-12)$ change in $theta_0$: weights change 11 %, temperatures only 0.03 °C. float32 stalls at 0.024 °C.
+// 7
+#slide[Backpropagation: which way is downhill?][
+  We need the slope of the loss for every weight: the *gradient* $g = nabla cal(L)(theta)$.
+  #fig("backprop", height: 7.9cm)
+  #grid(columns: (1.25fr, 1fr), gutter: 1cm, align: horizon,
+    eq(size: 21pt)[$ (partial L)/(partial w_1) = (partial L)/(partial hat(y)) dot (partial hat(y))/(partial h) dot (partial h)/(partial z) dot (partial z)/(partial w_1) $],
+    [
+      - *Chain rule:* multiply the slopes, from the end back to the start.
+      - One backward pass gives *all 337 slopes at once*.
+    ],
+  )
 ]
 
-#slide[Where it breaks][
-  #img("e08_failures.png")
-  - No line search, $eta = 4$: *diverges*. Unscaled inputs: 5.2 °C instead of 0.012.
-  - Safeguard and restart off (non-convex test): $s^top y < 0$ → uphill direction → line search fails far from the minimum.
-  - Mini-batch gradients: noisy $y_k$, so L-BFGS fails after 8 epochs, while SGD keeps going.
+// 8
+#slide[Gradient descent: step against the slope][
+  #grid(columns: (1.15fr, 1fr), gutter: 0.9cm,
+    [
+      #eq[$ theta_(k+1) = theta_k - alpha thin g_k $]
+      $alpha$ is the *step size*. We choose it, and it stays fixed.
+
+      *Example we keep for the whole talk:* a neuron #box[$hat(y) = w_1 x_1 + w_2 x_2$] and two samples, #box[$(1,1) -> 3$] and #box[$(1,2) -> 5$.]
+
+      #table(columns: (auto, 1fr), inset: (x: 8pt, y: 6pt), stroke: (x, y) => (bottom: 0.4pt + gray),
+        [Start], [$w = (1, 1)$, predictions $2$ and $3$],
+        [Errors], [$-1$ and $-2$, so the loss is $(1 + 4)\/2 = 2.5$],
+        [Gradient], [$g = (-3, -5)$],
+        [Step, $alpha = 0.1$], [$w = (1,1) - 0.1 (-3,-5) = (1.3, 1.5)$],
+        [New loss], [*0.265*, almost 10 times smaller],
+      )
+    ],
+    fig("gd_step", height: 11.6cm),
+  )
+  #note[The first step is great. After that, progress almost stops. Why?]
 ]
 
+// 9
+#slide[Where gradient descent fails: narrow valleys][
+  #fig("gd_fails", height: 7.9cm)
+  #grid(columns: (1fr, 1fr), gutter: 1cm,
+    [
+      One step size must suit every direction:
+      - *steep* across the valley: needs *small* steps
+      - *flat* along the valley: needs *big* steps
+    ],
+    [
+      With curvature $lambda$, each step multiplies the error by $1 - alpha lambda$. So GD diverges if
+      #eq(size: 21pt)[$ alpha > 2\/lambda_max = 0.292 $]
+    ],
+  )
+  #note[*Idea:* if we knew the curvature, we could take the right step in each direction. That is Newton's method.]
+]
+
+// 10
+#slide[Curvature: the Hessian and its eigenvalues][
+  #fig("curvature", height: 7.5cm)
+  #grid(columns: (1fr, 1.1fr), gutter: 1cm,
+    [
+      The *Hessian* $A = nabla^2 cal(L)$ holds all the second derivatives: the curvature in every direction.
+      #eq(size: 21pt)[$ A v = lambda v $]
+      Eigenvector $v$: a natural direction. \ Eigenvalue $lambda$: the curvature along it.
+    ],
+    [
+      - $lambda$ large: steep walls. $lambda$ near 0: flat floor.
+      - $lambda < 0$: curves downwards.
+      - *Condition number* $kappa = lambda_max \/ lambda_min$: how narrow the valley is. GD needs about $kappa$ times more steps.
+      - Example: $lambda = 0.146$ and $6.854$, so $kappa = 47$.
+      - *Our network:* 145 of 337 eigenvalues are negative at the start.
+    ],
+  )
+]
+
+// 11
+#slide[Newton's method: jump to the bottom of a parabola][
+  #grid(columns: (1.2fr, 1fr), gutter: 0.9cm,
+    [
+      *1. Approximate the loss near $theta$ by a parabola* (Taylor):
+      #eq(size: 20pt)[$ cal(L)(theta + p) approx cal(L)(theta) + underbrace(g^top p, "slope") + underbrace(1/2 p^top A p, "curvature") $]
+      *2. Find its lowest point:* set the derivative to zero.
+      #eq(size: 20pt)[$ g + A p = 0 $]
+      *3. Solve for the step:*
+      #eq(size: 24pt)[$ p = -A^(-1) g $]
+      Then move to $theta + p$ and repeat.
+    ],
+    [
+      #fig("newton_1d", height: 9.6cm)
+      #note[$A^(-1)$ divides each direction by its own curvature: *big steps where flat, small steps where steep.*]
+    ],
+  )
+]
+
+// 12
+#slide[Newton on our example: one step][
+  #grid(columns: (1.15fr, 1fr), gutter: 0.9cm, align: horizon,
+    [
+      Hessian and its inverse:
+      #eq(size: 20pt)[$ A = mat(2, 3; 3, 5), quad A^(-1) = mat(5, -3; -3, 2) $]
+      Newton step from $w = (1,1)$, where $g = (-3, -5)$:
+      #eq(size: 20pt)[$ p = -mat(5, -3; -3, 2) vec(-3, -5) = vec(0, 1) $]
+      New weights: $(1,1) + (0,1) = (1, 2)$. The loss is *exactly 0*.
+
+      - One step, because this loss *is* a parabola.
+      - On a real network it takes several steps, but very few near the solution.
+    ],
+    fig("newton_2d", height: 11.6cm),
+  )
+]
+
+// 13
+#slide[The limits of Newton's method][
+  #grid(columns: (1.1fr, 1fr), gutter: 0.9cm, align: horizon,
+    [
+      #box-step(color: c-bad)[1. The Hessian is expensive to compute][Second derivatives for every pair of weights: $337^2 = 113 thin 569$ entries, at *every* step.]
+      #v(0.1em)
+      #box-step(color: c-bad)[2. The linear system is expensive to solve][Solving $A p = -g$ costs about $n^3$ operations. Ten times more weights: 1 000 times more work.]
+      #v(0.1em)
+      #box-step(color: c-bad)[3. It can go uphill][Newton looks for zero slope. If some $lambda < 0$, it can stop at a *saddle* or a maximum.]
+    ],
+    fig("newton_saddle", height: 10.2cm),
+  )
+  #v(0.2em)
+  #note[*Can we get the benefit of $A^(-1)$ without ever computing $A$?* Yes: quasi-Newton methods.]
+]
+
+// 14
+#slide[Quasi-Newton idea: learn curvature from the steps][
+  #grid(columns: (1.15fr, 1fr), gutter: 0.9cm, align: horizon,
+    [
+      After each step we already know two things:
+      #eq(size: 20pt)[$ #col(c-lbfgs)[$s_k$] &= theta_(k+1) - theta_k quad &"how far we moved" \ #col(c-gd)[$y_k$] &= g_(k+1) - g_k quad &"how the slope changed" $]
+      Curvature is *change in slope ÷ distance*. With many weights:
+      #eq(size: 20pt)[$ y_k approx A thin s_k $]
+      We want $H approx A^(-1)$, so we ask for the *secant equation*:
+      #eq(size: 22pt)[$ H_(k+1) thin y_k = s_k $]
+    ],
+    fig("secant", height: 10.6cm),
+  )
+  #note[This is the *secant method* for root finding, extended to many variables. It needs *no second derivatives*.]
+]
+
+// 15
+#slide[BFGS: how the matrix H is updated][
+  #eq(size: 27pt)[$ H_(k+1) = underbrace(V_k H_k V_k^top, #text(size: 15pt, fill: c-bfgs)[keep the old knowledge,\ erase what it said about this direction]) + underbrace(rho_k s_k s_k^top, #text(size: 15pt, fill: c-newton)[insert the\ new measurement]) quad quad
+  cases(rho_k = 1\/(y_k^top s_k), V_k = I - rho_k s_k y_k^top) $]
+  #grid(columns: (1fr, 1fr), gutter: 1cm,
+    [
+      *Why does it work?* Multiply by $y_k$.
+      #set math.equation(numbering: none)
+      $ V_k^top y_k = y_k - rho_k y_k (s_k^top y_k) = 0 $
+      $ H_(k+1) y_k = 0 + rho_k s_k (s_k^top y_k) = s_k $
+      The secant equation holds *exactly*.
+    ],
+    [
+      *The BFGS algorithm*
+      #set enum(spacing: 0.5em)
+      + Start: $theta_0$ and $H_0 = I$
+      + Direction: $p = -H g$
+      + Line search: choose the step length $eta$
+      + Move: $theta <- theta + eta p$
+      + Measure $s$ (move) and $y$ (change in slope)
+      + Update $H$ with the formula above
+      + Stop if $norm(g) < epsilon$, otherwise go to 2
+    ],
+  )
+  #note[With $H_0 = I$, the first step is plain gradient descent. Each new pair turns $H$ into a better copy of $A^(-1)$.]
+]
+
+// 16
+#slide[BFGS on our example: H learns the inverse Hessian][
+  #fig("bfgs_example", height: 7.4cm)
+  #table(columns: (auto, 1fr, 1fr), inset: (x: 8pt, y: 6pt),
+    table.header[][*Iteration 1*][*Iteration 2*],
+    [Direction $p = -H g$], [$(3, 5)$, same as gradient descent], [$(-0.064, 0.039)$, along the valley],
+    [Best step length $eta$], [$0.146$], [$6.85$],
+    [Pair $s$, $y$], [$(0.438, 0.730)$, $(3.06, 4.96)$], [$(-0.438, 0.270)$, $(-0.064, 0.039)$],
+    [New weights], [$(1.438, 1.730)$, loss $0.019$], [$(1, 2)$, loss $0$],
+  )
+  #note[After 2 pairs in 2 dimensions, $H_2 = A^(-1)$ *exactly*, and we never computed $A$. GD needed 204 steps.]
+]
+
+// 17
+#slide[Line search: how far to go, and why we never go uphill][
+  #grid(columns: (1fr, 1.15fr), gutter: 0.9cm, align: horizon,
+    fig("wolfe", height: 9.6cm),
+    [
+      BFGS gives a *direction* $p$. The line search picks the *length* $eta$, using the two *strong Wolfe conditions*:
+
+      *1. The loss must drop enough* (not too long)
+      #eq(size: 18pt)[$ cal(L)(theta + eta p) <= cal(L)(theta) + c_1 eta thin g^top p $]
+      *2. The slope must flatten* (not too short)
+      #eq(size: 18pt)[$ abs(nabla cal(L)(theta + eta p)^top p) <= c_2 abs(g^top p) $]
+      We use $c_1 = 10^(-4)$ and $c_2 = 0.9$.
+    ],
+  )
+  #v(0.2em)
+  #grid(columns: (1fr, 1cm, 1fr, 1cm, 1fr, 1cm, 1fr), align: horizon,
+    note(align(center)[Wolfe step]), arrow, note(align(center)[$s^top y > 0$]), arrow, note(align(center)[$H$ positive definite]), arrow, note(align(center)[$p = -H g$ is downhill]),
+  )
+]
+
+// 18
+#slide[The limits of BFGS: the matrix H][
+  #grid(columns: (1fr, 1.1fr), gutter: 0.9cm, align: horizon,
+    fig("memory_cost", height: 10.4cm),
+    [
+      #box-step(color: c-bad)[1. Memory][$H$ is a full $n times n$ matrix: $n^2$ numbers. \ One million weights: *8 TB*.]
+      #v(0.1em)
+      #box-step(color: c-bad)[2. Work per step][Computing $H g$ and updating $H$ both cost about $n^2$ operations.]
+      #v(0.1em)
+      #box-step(color: c-bad)[3. Old information stays][$H$ mixes *every* past pair. Pairs from far away describe a curvature that no longer applies.]
+    ],
+  )
+  #note[*Our network is small* (337 weights, 0.9 MB), so BFGS would still fit. L-BFGS also works at larger sizes.]
+]
+
+// 19
+#let pair(body, kept) = box(width: 3.9cm, height: 1.3cm, radius: 4pt, stroke: 1pt + (if kept { accent } else { gray }), fill: if kept { rgb("#d5e5f3") } else { rgb("#f2f2f2") },
+  align(center + horizon, { show math.equation: set text(size: 15pt, fill: if kept { black } else { gray }); body }))
+#slide[L-BFGS: keep the last m pairs, not the matrix][
+  #v(0.2em)
+  #align(center, stack(dir: ltr, spacing: 0.25cm,
+    ..(([$s_1, y_1$], false), ([$s_2, y_2$], false), ([$dots$], false), ([$s_(k-m), y_(k-m)$], true), ([$dots$], true), ([$s_(k-2), y_(k-2)$], true), ([$s_(k-1), y_(k-1)$], true)).map(((t, kept)) => pair(t, kept))))
+  #grid(columns: (3fr, 4fr), align: center, text(fill: gray)[forgotten], text(fill: accent, weight: "bold")[memory: the $m$ newest pairs])
+  #v(0.2em)
+  *$H$ is only a recipe.* Unroll the BFGS formula over the stored pairs (here $m = 2$):
+  #eq(size: 19pt)[$ H = V_2 V_1 (gamma I) V_1^top V_2^top + rho_1 V_2 s_1 s_1^top V_2^top + rho_2 s_2 s_2^top, quad quad gamma = (s^top y)/(y^top y) " (newest pair)" $]
+  #grid(columns: (1.1fr, 1fr), gutter: 1cm, align: horizon,
+    [
+      - Everything needed is in the pairs $(s, y)$.
+      - We never need $H$ itself, only the product $H g$.
+      - $gamma I$ replaces the forgotten past: a first guess with the right *scale*.
+    ],
+    table(columns: (auto, auto, auto),
+      table.header[][*BFGS*][*L-BFGS*],
+      [Stores], [$n^2$], [$2 m n$],
+      [Our network], [113 569], [*6 740*],
+      [1 million weights], [8 TB], [*160 MB*],
+    ),
+  )
+]
+
+// 20
+#let walk(active, color, dir) = {
+  set text(size: 13pt)
+  align(center, stack(dir: ltr, spacing: 0.15cm, ..range(1, 6).map(i => box(width: 1.35cm, height: 0.9cm, radius: 3pt,
+    stroke: 1.2pt + (if i == active { color } else { gray }), fill: if i == active { color } else { white },
+    align(center + horizon, text(fill: if i == active { white } else { gray.darken(30%) }, weight: "bold")[pair #i])))))
+  align(center, text(size: 14pt, fill: color, weight: "bold", if dir == "left" [#sym.arrow.l.long #h(0.2em) walk backward] else [walk forward #h(0.2em) #sym.arrow.r.long]))
+}
+#slide[The two-loop recursion: H·g without H][
+  #grid(columns: (1fr, 0.9cm, 0.55fr, 0.9cm, 1fr), align: horizon,
+    box-step(color: c-gd)[Loop 1: newest → oldest][
+      #walk(4, c-gd, "left")
+      Start with $q = g$. For each pair:
+      #eq(size: 19pt)[$ a_i &= rho_i thin s_i^top q \ q &<- q - a_i y_i $]
+      #text(size: 16pt)[Removes what each pair explains.]
+    ],
+    arrow,
+    box-step(color: c-bfgs)[Scale][
+      #eq(size: 19pt)[$ r = gamma thin q $]
+      #text(size: 16pt)[The first guess handles the rest.]
+    ],
+    arrow,
+    box-step(color: c-newton)[Loop 2: oldest → newest][
+      #walk(2, c-newton, "right")
+      For each pair:
+      #eq(size: 19pt)[$ b_i &= rho_i thin y_i^top r \ r &<- r + (a_i - b_i) s_i $]
+      #text(size: 16pt)[Adds each measured step back.]
+    ],
+  )
+  #v(-0.3em)
+  #eq(size: 22pt)[$ r = H g quad => quad p = -r, quad quad "cost" approx 4 m n "operations instead of" n^2 $]
+  #v(-0.3em)
+  #note[The result is *the same* as building $H$ from those pairs. \ *Full step:* two loops → Wolfe line search → store the new pair if $s^top y > 0$ → drop the oldest pair.]
+]
+
+// 21
+#slide[L-BFGS by hand, with a single stored pair][
+  Take the gradient descent step from before, $(1,1) -> (1.3, 1.5)$, and store it as one pair ($m = 1$).
+  #grid(columns: (1.65fr, 1fr), gutter: 0.8cm, align: horizon,
+    [
+      #table(columns: (auto, 1fr), inset: (x: 8pt, y: 10.5pt), stroke: (x, y) => (bottom: 0.4pt + gray),
+        [Pair], [$s = (0.3, 0.5)$, #h(0.5em) $y = (2.1, 3.4)$],
+        [Gradient now], [$g = (-0.9, -1.6)$],
+        [$rho = 1\/(y^top s)$], [$1 \/ 2.33 = 0.429$],
+        col(c-gd)[Loop 1], [$a = rho thin s^top g = -0.459$, #h(0.5em) $q = g - a y = (0.064, -0.039)$],
+        col(c-bfgs)[Scale], [$gamma = 2.33 \/ 15.97 = 0.146$, #h(0.5em) $r = gamma q = (0.009, -0.006)$],
+        col(c-newton)[Loop 2], [$b = rho thin y^top r approx 0.000$, #h(0.5em) $r + (a - b) s = (-0.128, -0.235)$],
+        [*Step*], [$p = -r = (0.128, 0.235)$],
+        [*New weights*], [$(1.428, 1.735)$],
+      )
+    ],
+    [
+      #table(columns: (1fr, auto),
+        table.header[*Loss after step 2*][],
+        [Before the step], [0.265],
+        col(c-gd)[Gradient descent, $alpha = 0.1$], [0.043],
+        col(c-lbfgs)[*L-BFGS, 1 pair*], [*0.018*],
+      )
+      #v(0.4em)
+      #note[One pair was enough to learn the steep direction: $gamma = 0.146 approx 1\/lambda_max$.]
+    ],
+  )
+]
+
+// 22
+#slide[What we built and how we set it][
+  #grid(columns: (1fr, 1.25fr), gutter: 0.9cm,
+    [
+      *Our own L-BFGS code.* PyTorch only supplies the network and its gradient.
+
+      *Checks*
+      - Two-loop = explicit BFGS matrix to $10^(-10)$
+      - Gradients match finite differences to $10^(-5)$
+      - Cost to reach a loss of $10^(-5)$, in gradient evaluations:
+      #table(columns: (1fr, 1fr, 1fr), align: center,
+        table.header[*Ours*][*SciPy*][*PyTorch*],
+        [333], [329], [327])
+    ],
+    [
+      *Choosing the memory $m$*
+      #fig("memory_study", width: 100%)
+    ],
+  )
+  #v(0.2em)
+  #table(columns: (auto, auto, 1fr), inset: (x: 8pt, y: 6pt),
+    table.header[*Setting*][*Value*][*Reason*],
+    [Memory $m$], [10], [The final error stops improving after 10],
+    [First step tried $eta_0$], [1], [Accepted almost every time (1.1 evaluations per iteration)],
+    [Stop when $norm(g) <$], [$10^(-6)$], [Tighter costs far more and gains little: 0.012 → 0.007 °C],
+    [GD step $alpha$], [0.1], [Best of 11 tested. Theory limit $2\/lambda_max = 0.37$, and it diverges from 0.5],
+  )
+]
+
+// 23
+#slide[Result: L-BFGS is far faster and more accurate][
+  #fig("comparison", height: 9.3cm)
+  #grid(columns: (1.2fr, 1fr), gutter: 1cm, align: horizon,
+    table(columns: (1fr, auto, auto),
+      table.header[*Method*][*Final error*][*Time to 0.1 °C*],
+      [Gradient descent (best $alpha$)], [0.62 °C], [never],
+      [Adam], [0.071 °C], [7.7 s],
+      [*L-BFGS (ours)*], [*0.012 °C*], [*0.49 s*],
+    ),
+    [
+      - About *50 times* more accurate than GD
+      - *22 times* fewer evaluations than Adam
+      - GD with a line search does not help: the gain comes from *curvature*
+    ],
+  )
+  #text(size: 14pt, fill: gray.darken(30%))[Medians over 10 random seeds, at most 20 000 gradient evaluations. Adam reached 0.1 °C in 8 of 10 runs. Curves: seed 0.]
+]
+
+// 24
+#slide[Is it reliable, and when does it fail?][
+  #fig("failures", height: 7.1cm)
+  #grid(columns: (1fr, 1fr), gutter: 1cm,
+    [
+      *What breaks it*
+      - *No line search:* steps too long, so it diverges
+      - *Unscaled inputs:* a much narrower valley
+      - *Mini-batches:* $y$ measures noise, not curvature
+    ],
+    [
+      *What it survives*
+      - *20 random starts:* 0.012 °C typical, no bad run
+      - *Noisy data:* the error stays below the noise level
+      - *Tiny changes to the start:* same temperatures (within 0.07 °C)
+    ],
+  )
+  #note[*No global guarantee:* the loss is not convex, so theory only promises a point where the slope is zero.]
+]
+
+// 25
 #slide[Answer and conclusions][
-  #grid(columns: (1fr, 1fr), gutter: 1cm,
-  [
-    *Centre reaches 30 °C at:*
-    - exact: *453.86 s*
-    - L-BFGS: *453.64 s* (453.3–453.9 over seeds)
-    - GD: 464.18 s (449–473)
+  #fig("answer", height: 4.9cm)
+  #grid(columns: (1fr, 1.95fr), gutter: 0.8cm,
+    [
+      *The centre reaches 30 °C at*
+      - Exact: *453.86 s*
+      - L-BFGS: *453.64 s*
+      - Gradient descent: *464.18 s*
 
-    Learned physics: decay rate matches $D pi^2\/L^2$ to 0.004 %, PDE residual 3 % of $partial T\/partial t$.
-    Limitation: no extrapolation past 600 s.
-  ],
-  [
-    - L-BFGS wins when gradients are *exact*, the loss is *smooth*, $n$ is moderate and accuracy matters.
-    - Use $m = 10$, $eta_0 = 1$, $epsilon = 10^(-6)$, float64, scaled inputs.
-    - The line search and the curvature safeguard are essential, as the failure cases show.
-    - Not for stochastic / large-data training.
-    #v(0.5em)
-    #align(center, text(size: 24pt, weight: "bold", fill: accent)[Thank you. Questions?])
-  ],
+      *Limit:* only valid up to 600 s. Beyond that, the error grows to 4 °C.
+    ],
+    table(columns: (auto, 1fr, auto, 1.25fr), inset: (x: 7pt, y: 6.5pt),
+      table.header[*Method*][*Curvature*][*Stores*][*Use it when*],
+      col(c-gd)[GD], [none], [$n$], [noisy gradients, huge data],
+      col(c-newton)[Newton], [exact], [$n^2$], [very few weights],
+      col(c-bfgs)[BFGS], [learned, all steps], [$n^2$], [up to about 1 000 weights],
+      col(c-lbfgs)[*L-BFGS*], [learned, last $m$ steps], [$2 m n$], [*exact gradients, large n*],
+    ),
   )
+  #note[*L-BFGS gets much of Newton's benefit at close to the cost of gradient descent*, if the loss is smooth.]
+  #align(center, text(size: 20pt, weight: "bold", fill: accent)[Thank you. Questions?])
 ]
